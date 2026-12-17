@@ -1,5 +1,9 @@
 # VELORA — Curated Living & Tech
 
+## 🌐 Live Website: https://velora-store-beta.vercel.app
+
+**[Open the live VELORA store →](https://velora-store-beta.vercel.app)**
+
 Professional full-stack e-commerce store for the CodeAlpha Full Stack Development internship (Task 1), built with a **Python backend**. Premium de-slop design: Fraunces + Manrope fonts, charcoal/brass palette, 3D scroll showcase (products swing in from the sides to centre stage), glass header and editorial footer.
 
 **Developed by Haris Khan**
@@ -23,54 +27,54 @@ Professional full-stack e-commerce store for the CodeAlpha Full Stack Developmen
 - Delivery: FREE on Rs 5,000+, otherwise Rs 250
 - Mobile responsive premium UI with 3D scroll animations
 
-## How to Run (commands alag alag)
+## How to Run
 
-Pehle project folder mein jao:
+Open the project folder:
 
 ```bash
 cd CodeAlpha_EcommerceStore_Python
 ```
 
-Virtual environment banao:
+Create a virtual environment:
 
 ```bash
 python3 -m venv venv
 ```
 
-Venv activate karo (Mac/Linux):
+Activate the virtual environment (macOS/Linux):
 
 ```bash
 source venv/bin/activate
 ```
 
-Windows par activate:
+On Windows:
 
 ```bash
 venv\Scripts\activate
 ```
 
-Flask install karo:
+Install the dependencies:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-Server chalao:
+Start the server:
 
 ```bash
 python app.py
 ```
 
-Phir browser mein kholo: `http://localhost:3000`
+Then open in your browser: `http://localhost:3000`
 
 ## Account
 
-Website khol kar **Register** se apna account banao, phir login karke checkout aur My Orders use karo.
+Open the website, create an account from **Register**, then sign in to use checkout and My Orders.
 
 ## Database
 
-Tables (Postgres + SQLite dono): `velora_users`, `velora_products`, `velora_orders`, `velora_order_items`.
-`data.db` pehli run par auto ban jati hai, 12 products ke sath.
+Tables (both Postgres and SQLite): `velora_users`, `velora_products`, `velora_orders`, `velora_order_items`.
+`data.db` is created automatically on first run, seeded with 12 products.
 
 ## API Routes
 
@@ -93,16 +97,16 @@ Tables (Postgres + SQLite dono): `velora_users`, `velora_products`, `velora_orde
 
 ## Security
 
-- Passwords PBKDF2-HMAC-SHA256 (260,000 iterations, random salt) se hash hote hain
+- Passwords are hashed with PBKDF2-HMAC-SHA256 (260,000 iterations, random salt)
 - Signed token with 7-day expiry, timing-safe signature check
-- Saari SQL queries parameterized hain (SQL injection safe), sort allow-list se
-- Order price/stock hamesha server database se calculate hota hai, client price trust nahi hoti
-- User sirf apne orders dekh sakta hai
-- Frontend mein user/product text HTML-escape hota hai (XSS safe)
+- All SQL queries are parameterized (SQL-injection safe), with an allow-list for sorting
+- Order prices and stock are always calculated from the server database; client-sent prices are never trusted
+- Users can only view their own orders
+- User and product text is HTML-escaped in the frontend (XSS safe)
 - Security headers: CSP, X-Frame-Options, nosniff, Referrer-Policy
-- Production mein `SECRET_KEY` environment variable set karein
+- Set the `SECRET_KEY` environment variable in production
 
 ## Limitations
 
-- Payment gateway real charge nahi karta; payment method (COD/Card/Bank) order par record hota hai
-- Product visuals muted tonal panels + line icons hain taake offline bhi perfect chalein (fonts Google Fonts se load hote hain, offline par serif/sans fallback)
+- The payment gateway does not process real charges; the payment method (COD/Card/Bank) is recorded with the order
+- Product visuals use muted tonal panels and line icons so the store also works perfectly offline (fonts load from Google Fonts, with serif/sans fallbacks offline)
