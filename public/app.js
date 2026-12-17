@@ -274,3 +274,11 @@ function observeReveals() {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { toggleCart(false); closeAuth(); } });
 
 renderAuth(); renderCart(); loadProducts(); observeReveals();
+
+/* ---------- polish: header shadow + reveal stagger ---------- */
+(function(){
+  const header=document.getElementById('header');
+  const onScroll=()=>header&&header.classList.toggle('scrolled',window.scrollY>24);
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  document.querySelectorAll('.cat-tile,.step').forEach((el,i)=>{el.style.transitionDelay=((i%4)*70)+'ms';});
+})();
