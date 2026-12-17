@@ -1,6 +1,6 @@
 """
 CodeAlpha E-commerce Store — Python Backend
-Framework: Flask + SQLite (Python)
+Framework: Flask + Postgres/Supabase when DATABASE_URL is set, SQLite fallback locally
 Frontend: HTML/CSS/JavaScript in public/ (served by Flask, fully connected)
 Developed by Haris Khan
 """
@@ -17,6 +17,8 @@ from functools import wraps
 
 from flask import Flask, g, jsonify, request, send_from_directory
 
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+USE_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 DB_PATH = os.environ.get("DATABASE_PATH", "/tmp/velora-data.db" if os.environ.get("VERCEL") else os.path.join(BASE_DIR, "data.db"))
@@ -42,12 +44,98 @@ def security_headers(resp):
 
 
 # ---------------- Database ----------------
+# DATABASE_URL set  -> Postgres (Supabase), tables velora_*
+# DATABASE_URL empty -> local SQLite file (same velora_* table names)
+# All SQL below is written once with "?" placeholders; the wrapper
+# translates placeholders / LIKE / INSERT-id for Postgres.
+class _Cursor:
+    """Small cursor shim so route code works on both databases."""
+
+    def __init__(self, cur, lastrowid=None):
+        self._cur = cur
+        self.lastrowid = lastrowid
+
+    def fetchone(self):
+        return self._cur.fetchone()
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+
+class DB:
+    def __init__(self):
+        if USE_POSTGRES:
+            import psycopg2
+            import psycopg2.extras
+
+            url = DATABASE_URL
+            if url.startswith("postgres://"):
+                url = "postgresql://" + url[len("postgres://"):]
+            if "supabase.co" in url and "sslmode=" not in url:
+                url += ("&" if "?" in url else "?") + "sslmode=require"
+            self.conn = psycopg2.connect(url, connect_timeout=10)
+            self._dict_cursor = psycopg2.extras.RealDictCursor
+        else:
+            self.conn = sqlite3.connect(DB_PATH)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA foreign_keys = ON")
+            self.conn.execute("PRAGMA journal_mode = WAL")
+
+    def execute(self, sql, params=()):
+        if USE_POSTGRES:
+            stripped = sql.strip()
+            if stripped.upper() == "BEGIN":
+                return _Cursor(self.conn.cursor())  # psycopg2 starts txn implicitly
+            pg_sql = sql.replace("?", "%s").replace(" LIKE ", " ILIKE ")
+            is_insert = stripped.upper().startswith("INSERT")
+            if is_insert and "RETURNING" not in pg_sql.upper():
+                pg_sql = pg_sql.rstrip().rstrip(";") + " RETURNING id"
+            cur = self.conn.cursor(cursor_factory=self._dict_cursor)
+            cur.execute(pg_sql, params)
+            lastrowid = None
+            if is_insert:
+                row = cur.fetchone()
+                lastrowid = row["id"] if row else None
+            return _Cursor(cur, lastrowid)
+        cur = self.conn.execute(sql, params)
+        return _Cursor(cur, cur.lastrowid)
+
+    def executemany(self, sql, seq):
+        if USE_POSTGRES:
+            cur = self.conn.cursor()
+            cur.executemany(sql.replace("?", "%s"), seq)
+            return _Cursor(cur)
+        cur = self.conn.executemany(sql, seq)
+        return _Cursor(cur, cur.lastrowid)
+
+    def commit(self):
+        self.conn.commit()
+
+    def rollback(self):
+        self.conn.rollback()
+
+    def close(self):
+        self.conn.close()
+
+
+def row_dict(row):
+    """Row -> JSON-safe dict (Postgres may return Decimal/datetime)."""
+    from datetime import date, datetime
+    from decimal import Decimal
+
+    out = {}
+    for key, value in dict(row).items():
+        if isinstance(value, Decimal):
+            value = float(value)
+        elif isinstance(value, (datetime, date)):
+            value = value.isoformat()
+        out[key] = value
+    return out
+
+
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH)
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys = ON")
-        g.db.execute("PRAGMA journal_mode = WAL")
+        g.db = DB()
     return g.db
 
 
@@ -55,6 +143,10 @@ def get_db():
 def close_db(_exc):
     db = g.pop("db", None)
     if db is not None:
+        try:
+            db.rollback()  # no-op after commit; clears failed PG transactions
+        except Exception:
+            pass
         db.close()
 
 
@@ -93,61 +185,105 @@ SEED_PRODUCTS = [
 
 
 def init_db():
-    db = sqlite3.connect(DB_PATH)
-    db.row_factory = sqlite3.Row
-    db.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS users (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          name TEXT NOT NULL,
-          email TEXT UNIQUE NOT NULL,
-          password_hash TEXT NOT NULL,
-          role TEXT NOT NULL DEFAULT 'customer',
-          created_at TEXT NOT NULL DEFAULT (datetime('now'))
-        );
-        CREATE TABLE IF NOT EXISTS products (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          name TEXT NOT NULL,
-          description TEXT NOT NULL,
-          price REAL NOT NULL CHECK(price >= 0),
-          category TEXT NOT NULL,
-          stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0),
-          rating REAL NOT NULL DEFAULT 4.5,
-          hue INTEGER NOT NULL DEFAULT 24,
-          icon TEXT NOT NULL DEFAULT 'box',
-          created_at TEXT NOT NULL DEFAULT (datetime('now'))
-        );
-        CREATE TABLE IF NOT EXISTS orders (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          user_id INTEGER NOT NULL REFERENCES users(id),
-          total REAL NOT NULL,
-          status TEXT NOT NULL DEFAULT 'Placed',
-          customer_name TEXT NOT NULL,
-          address TEXT NOT NULL,
-          city TEXT NOT NULL,
-          phone TEXT NOT NULL,
-          payment_method TEXT NOT NULL DEFAULT 'Cash on Delivery',
-          created_at TEXT NOT NULL DEFAULT (datetime('now'))
-        );
-        CREATE TABLE IF NOT EXISTS order_items (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-          product_id INTEGER NOT NULL REFERENCES products(id),
-          product_name TEXT NOT NULL,
-          price REAL NOT NULL,
-          quantity INTEGER NOT NULL CHECK(quantity > 0)
-        );
-        """
-    )
-    count = db.execute("SELECT COUNT(*) AS c FROM products").fetchone()["c"]
+    db = DB()
+    if USE_POSTGRES:
+        for stmt in (
+            """CREATE TABLE IF NOT EXISTS velora_users (
+              id BIGSERIAL PRIMARY KEY,
+              name TEXT NOT NULL,
+              email TEXT UNIQUE NOT NULL,
+              password_hash TEXT NOT NULL,
+              role TEXT NOT NULL DEFAULT 'customer',
+              created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""",
+            """CREATE TABLE IF NOT EXISTS velora_products (
+              id BIGSERIAL PRIMARY KEY,
+              name TEXT NOT NULL,
+              description TEXT NOT NULL,
+              price NUMERIC NOT NULL CHECK(price >= 0),
+              category TEXT NOT NULL,
+              stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0),
+              rating NUMERIC NOT NULL DEFAULT 4.5,
+              hue INTEGER NOT NULL DEFAULT 24,
+              icon TEXT NOT NULL DEFAULT 'box',
+              created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""",
+            """CREATE TABLE IF NOT EXISTS velora_orders (
+              id BIGSERIAL PRIMARY KEY,
+              user_id BIGINT NOT NULL REFERENCES velora_users(id),
+              total NUMERIC NOT NULL,
+              status TEXT NOT NULL DEFAULT 'Placed',
+              customer_name TEXT NOT NULL,
+              address TEXT NOT NULL,
+              city TEXT NOT NULL,
+              phone TEXT NOT NULL,
+              payment_method TEXT NOT NULL DEFAULT 'Cash on Delivery',
+              created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""",
+            """CREATE TABLE IF NOT EXISTS velora_order_items (
+              id BIGSERIAL PRIMARY KEY,
+              order_id BIGINT NOT NULL REFERENCES velora_orders(id) ON DELETE CASCADE,
+              product_id BIGINT NOT NULL REFERENCES velora_products(id),
+              product_name TEXT NOT NULL,
+              price NUMERIC NOT NULL,
+              quantity INTEGER NOT NULL CHECK(quantity > 0)
+            )""",
+        ):
+            db.execute(stmt)
+    else:
+        db.conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS velora_users (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              email TEXT UNIQUE NOT NULL,
+              password_hash TEXT NOT NULL,
+              role TEXT NOT NULL DEFAULT 'customer',
+              created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS velora_products (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              description TEXT NOT NULL,
+              price REAL NOT NULL CHECK(price >= 0),
+              category TEXT NOT NULL,
+              stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0),
+              rating REAL NOT NULL DEFAULT 4.5,
+              hue INTEGER NOT NULL DEFAULT 24,
+              icon TEXT NOT NULL DEFAULT 'box',
+              created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS velora_orders (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id INTEGER NOT NULL REFERENCES velora_users(id),
+              total REAL NOT NULL,
+              status TEXT NOT NULL DEFAULT 'Placed',
+              customer_name TEXT NOT NULL,
+              address TEXT NOT NULL,
+              city TEXT NOT NULL,
+              phone TEXT NOT NULL,
+              payment_method TEXT NOT NULL DEFAULT 'Cash on Delivery',
+              created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS velora_order_items (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              order_id INTEGER NOT NULL REFERENCES velora_orders(id) ON DELETE CASCADE,
+              product_id INTEGER NOT NULL REFERENCES velora_products(id),
+              product_name TEXT NOT NULL,
+              price REAL NOT NULL,
+              quantity INTEGER NOT NULL CHECK(quantity > 0)
+            );
+            """
+        )
+    count = db.execute("SELECT COUNT(*) AS c FROM velora_products").fetchone()["c"]
     if count == 0:
         db.executemany(
-            "INSERT INTO products (name, description, price, category, stock, rating, hue, icon) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            SEED_PRODUCTS,
+            "INSERT INTO velora_products (id, name, description, price, category, stock, rating, hue, icon) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(i + 1, n, d, p, c, s, r, str(h), ic) for i, (n, d, p, c, s, r, h, ic) in enumerate(SEED_PRODUCTS)],
         )
-    if not db.execute("SELECT id FROM users WHERE email = ?", ("demo@velora.pk",)).fetchone():
+    if not db.execute("SELECT id FROM velora_users WHERE email = ?", ("demo@velora.pk",)).fetchone():
         db.execute(
-            "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
+            "INSERT INTO velora_users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
             ("Demo Customer", "demo@velora.pk", hash_password("demo1234"), "customer"),
         )
     db.commit()
@@ -228,14 +364,14 @@ def register():
     if len(password) < 6:
         return jsonify(error="Password must be at least 6 characters."), 400
     db = get_db()
-    if db.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone():
+    if db.execute("SELECT id FROM velora_users WHERE email = ?", (email,)).fetchone():
         return jsonify(error="An account with this email already exists."), 409
     cur = db.execute(
-        "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
+        "INSERT INTO velora_users (name, email, password_hash) VALUES (?, ?, ?)",
         (name, email, hash_password(password)),
     )
     db.commit()
-    user = db.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+    user = db.execute("SELECT * FROM velora_users WHERE id = ?", (cur.lastrowid,)).fetchone()
     return jsonify(token=sign_token(user), user=public_user(user)), 201
 
 
@@ -246,7 +382,7 @@ def login():
     password = str(data.get("password") or "")
     if not email or not password:
         return jsonify(error="Email and password are required."), 400
-    user = get_db().execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    user = get_db().execute("SELECT * FROM velora_users WHERE email = ?", (email,)).fetchone()
     # Same error for unknown email / wrong password (no account enumeration)
     if not user or not verify_password(password, user["password_hash"]):
         return jsonify(error="Invalid email or password."), 401
@@ -256,7 +392,7 @@ def login():
 @app.get("/api/auth/me")
 @auth_required
 def me():
-    user = get_db().execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+    user = get_db().execute("SELECT * FROM velora_users WHERE id = ?", (g.user["id"],)).fetchone()
     if not user:
         return jsonify(error="User not found."), 404
     return jsonify(user=public_user(user))
@@ -272,7 +408,7 @@ def products():
         "price-low": "price ASC", "price-high": "price DESC",
         "rating": "rating DESC", "name": "name ASC",
     }
-    sql = "SELECT * FROM products WHERE name LIKE ? ESCAPE '\\'"
+    sql = "SELECT * FROM velora_products WHERE name LIKE ? ESCAPE '\\'"
     # Escape LIKE wildcards so % / _ in search cannot widen results
     escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     params = [f"%{escaped}%"]
@@ -281,34 +417,34 @@ def products():
         params.append(category)
     sql += f" ORDER BY {orders.get(sort, 'rating DESC, id ASC')}"  # sort from allow-list only
     db = get_db()
-    rows = [dict(r) for r in db.execute(sql, params).fetchall()]
+    rows = [row_dict(r) for r in db.execute(sql, params).fetchall()]
     categories = [r["category"] for r in db.execute(
-        "SELECT DISTINCT category FROM products ORDER BY category").fetchall()]
+        "SELECT DISTINCT category FROM velora_products ORDER BY category").fetchall()]
     return jsonify(products=rows, categories=categories)
 
 
 @app.get("/api/products/<int:product_id>")
 def product_detail(product_id):
     db = get_db()
-    product = db.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+    product = db.execute("SELECT * FROM velora_products WHERE id = ?", (product_id,)).fetchone()
     if not product:
         return jsonify(error="Product not found."), 404
-    related = [dict(r) for r in db.execute(
-        "SELECT * FROM products WHERE category = ? AND id != ? LIMIT 4",
+    related = [row_dict(r) for r in db.execute(
+        "SELECT * FROM velora_products WHERE category = ? AND id != ? LIMIT 4",
         (product["category"], product_id)).fetchall()]
-    return jsonify(product=dict(product), related=related)
+    return jsonify(product=row_dict(product), related=related)
 
 
 # ---------------- Orders API ----------------
 def get_order(db, order_id, user_id):
     order = db.execute(
-        "SELECT * FROM orders WHERE id = ? AND user_id = ?", (order_id, user_id)
+        "SELECT * FROM velora_orders WHERE id = ? AND user_id = ?", (order_id, user_id)
     ).fetchone()
     if not order:
         return None
-    result = dict(order)
-    result["items"] = [dict(r) for r in db.execute(
-        "SELECT * FROM order_items WHERE order_id = ?", (order_id,)).fetchall()]
+    result = row_dict(order)
+    result["items"] = [row_dict(r) for r in db.execute(
+        "SELECT * FROM velora_order_items WHERE order_id = ?", (order_id,)).fetchall()]
     return result
 
 
@@ -352,31 +488,31 @@ def create_order():
             return jsonify(error="Invalid item in cart."), 400
         if qty < 1 or qty > 100:
             return jsonify(error="Invalid quantity."), 400
-        product = db.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+        product = db.execute("SELECT * FROM velora_products WHERE id = ?", (product_id,)).fetchone()
         if not product:
             return jsonify(error="Invalid item in cart."), 400
         if product["stock"] < qty:
             return jsonify(error=f"Only {product['stock']} left in stock for {product['name']}."), 400
         # Price ALWAYS from database — client-sent price is never trusted
         lines.append((product, qty))
-        subtotal += product["price"] * qty
+        subtotal += float(product["price"]) * qty
 
     delivery = 0 if subtotal >= 5000 else 250
     total = subtotal + delivery
     try:
         db.execute("BEGIN")
         cur = db.execute(
-            """INSERT INTO orders (user_id, total, customer_name, address, city, phone, payment_method)
+            """INSERT INTO velora_orders (user_id, total, customer_name, address, city, phone, payment_method)
                VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (g.user["id"], total, customer_name, address, city, phone, payment_method),
         )
         order_id = cur.lastrowid
         for product, qty in lines:
             db.execute(
-                "INSERT INTO order_items (order_id, product_id, product_name, price, quantity) VALUES (?, ?, ?, ?, ?)",
-                (order_id, product["id"], product["name"], product["price"], qty),
+                "INSERT INTO velora_order_items (order_id, product_id, product_name, price, quantity) VALUES (?, ?, ?, ?, ?)",
+                (order_id, product["id"], product["name"], float(product["price"]), qty),
             )
-            db.execute("UPDATE products SET stock = stock - ? WHERE id = ?", (qty, product["id"]))
+            db.execute("UPDATE velora_products SET stock = stock - ? WHERE id = ?", (qty, product["id"]))
         db.commit()
     except Exception:
         db.rollback()
@@ -391,7 +527,7 @@ def my_orders():
     db = get_db()
     orders = []
     for row in db.execute(
-        "SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC", (g.user["id"],)
+        "SELECT * FROM velora_orders WHERE user_id = ? ORDER BY id DESC", (g.user["id"],)
     ).fetchall():
         orders.append(get_order(db, row["id"], g.user["id"]))
     return jsonify(orders=orders)
@@ -408,7 +544,8 @@ def one_order(order_id):
 
 @app.get("/api/health")
 def health():
-    return jsonify(ok=True, app="VELORA E-commerce Store (Python/Flask)")
+    return jsonify(ok=True, app="VELORA E-commerce Store (Python/Flask)",
+                   database="postgres" if USE_POSTGRES else "sqlite")
 
 
 @app.errorhandler(404)

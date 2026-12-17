@@ -7,7 +7,7 @@ Professional full-stack e-commerce store for the CodeAlpha Full Stack Developmen
 ## Tech Stack
 
 - **Backend:** Python + Flask
-- **Database:** SQLite (`data.db`, auto-created with seed data on first run)
+- **Database:** Postgres/Supabase when `DATABASE_URL` env is set (permanent, tables `velora_users`, `velora_products`, `velora_orders`, `velora_order_items`, auto-seeded if empty); otherwise local SQLite (`data.db`, auto-created with seed data on first run)
 - **Frontend:** HTML, CSS, JavaScript (in `public/`, served by Flask — fully connected)
 - **Auth:** PBKDF2 password hashing + signed expiring token
 
@@ -68,7 +68,7 @@ Website khol kar **Register** se apna account banao, phir login karke checkout a
 
 ## Database
 
-SQLite tables: `users`, `products`, `orders`, `order_items`.
+Tables (Postgres + SQLite dono): `velora_users`, `velora_products`, `velora_orders`, `velora_order_items`.
 `data.db` pehli run par auto ban jati hai, 12 products ke sath.
 
 ## API Routes
