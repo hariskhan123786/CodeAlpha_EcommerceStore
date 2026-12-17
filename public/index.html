@@ -4,139 +4,226 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VELORA — Curated Living &amp; Tech</title>
-<meta name="description" content="VELORA — Curated Living & Tech. Premium audio, wearables, home and workspace essentials. Developed by Haris Khan.">
+<meta name="description" content="VELORA — Curated Living & Tech. Considered audio, wearables, home and workspace pieces. Developed by Haris Khan.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23171310'/%3E%3Ctext x='32' y='44' font-family='Georgia' font-size='34' fill='%23d8b98a' text-anchor='middle'%3EV%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div class="announce">Complimentary delivery on orders over Rs 5,000 &nbsp;·&nbsp; Cash on Delivery across Pakistan</div>
-<header class="header">
-  <a class="logo" href="#" onclick="showView('shop');return false;"><span class="logo-mark">V</span><span class="logo-text">VELORA<em>Curated Living &amp; Tech</em></span></a>
-  <nav class="nav">
-    <button onclick="showView('shop');document.getElementById('collection').scrollIntoView({behavior:'smooth'})">Collection</button>
-    <button onclick="showView('shop');document.getElementById('story').scrollIntoView({behavior:'smooth'})">Our Story</button>
+<div class="announce">Complimentary delivery over Rs 5,000 <span>·</span> Cash on Delivery across Pakistan</div>
+
+<header class="header" id="header">
+  <a class="logo" href="#" onclick="goShop();return false;" aria-label="VELORA home">
+    <span class="logo-mark">V</span>
+    <span class="logo-word">VELORA<small>Curated Living &amp; Tech</small></span>
+  </a>
+  <nav class="nav" aria-label="Main">
+    <button onclick="goSection('categories')">Categories</button>
+    <button onclick="goSection('featured')">Featured</button>
+    <button onclick="goSection('collection')">Collection</button>
     <button onclick="showView('orders')">My Orders</button>
   </nav>
   <div class="header-actions">
-    <button class="cart-btn" onclick="toggleCart(true)">Cart <span id="cartCount" class="badge">0</span></button>
+    <button class="icon-btn" aria-label="Search" onclick="focusSearch()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    </button>
+    <button class="cart-btn" onclick="toggleCart(true)" aria-label="Open cart">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7h15l-1.5 9h-12z"/><path d="M6 7 5 3H2"/><circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/></svg>
+      <span class="cart-label">Cart</span><span id="cartCount" class="badge">0</span>
+    </button>
     <span id="authArea"></span>
   </div>
 </header>
 
 <main>
-  <section id="view-shop">
-    <div class="hero">
+<section id="view-shop">
+  <!-- HERO -->
+  <div class="hero">
+    <div class="hero-bg"><img src="assets/hero.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1484704849700-f032a568e944?w=1400&q=80&auto=format&fit=crop'" alt="Premium headphones in warm light"></div>
+    <div class="hero-shade"></div>
+    <div class="hero-inner">
       <div class="hero-copy">
-        <p class="eyebrow">01 — The VELORA Collection</p>
-        <h1>Objects of <em>quiet luxury</em>,<br>chosen one by one.</h1>
-        <p class="hero-sub">Audio, wearables, home and workspace pieces selected for how they feel in the hand — not how loudly they shout. Secure accounts, a considered cart, and orders you can follow.</p>
+        <p class="eyebrow light">01 — The VELORA Collection</p>
+        <h1>Considered tech<br>for <em>modern living.</em></h1>
+        <p class="hero-sub">Twelve pieces only — audio, wearables, home and workspace essentials chosen slowly, priced honestly, and delivered to your door.</p>
         <div class="hero-cta">
-          <button class="primary" onclick="document.getElementById('collection').scrollIntoView({behavior:'smooth'})">Shop the collection</button>
-          <span class="hero-note">Free delivery over Rs 5,000</span>
+          <button class="btn-brass" onclick="goSection('collection')">Shop the collection</button>
+          <button class="btn-ghost-light" onclick="goSection('featured')">Top rated</button>
         </div>
-        <div class="hero-stats"><div><strong>12</strong><span>Curated pieces</span></div><div><strong>4.7★</strong><span>Average rating</span></div><div><strong>24–48h</strong><span>Dispatch</span></div></div>
+        <div class="hero-stats">
+          <div><strong>12</strong><span>Curated pieces</span></div>
+          <div><strong>4.7&#9733;</strong><span>Average rating</span></div>
+          <div><strong>Rs 0</strong><span>Delivery over 5,000</span></div>
+        </div>
       </div>
-      <div class="hero-stage" id="heroStage"><div class="hero-card" id="heroCard"></div><div class="hero-ring"></div></div>
+      <div class="hero-floats" aria-hidden="true">
+        <div class="float-card fc1"><img src="assets/watch.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=900&q=80&auto=format&fit=crop'" alt=""><div><strong>Pulse Smart Watch</strong><span>Rs 8,999 · &#9733; 4.7</span></div></div>
+        <div class="float-card fc2"><img src="assets/earbuds.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=900&q=80&auto=format&fit=crop'" alt=""><div><strong>EchoPods Earbuds</strong><span>Rs 5,499 · &#9733; 4.7</span></div></div>
+        <div class="float-chip fc3">Free delivery<br>over Rs 5,000</div>
+      </div>
     </div>
+    <div class="scroll-hint">Scroll</div>
+  </div>
 
-    <section class="showcase" id="showcase">
-      <p class="eyebrow dark">02 — Centre Stage</p>
-      <h2 class="section-title">Scroll, and watch them <em>take the stage.</em></h2>
-      <div class="stage" id="stage"></div>
+  <!-- CATEGORIES -->
+  <section class="section" id="categories">
+    <div class="section-head reveal">
+      <p class="eyebrow">02 — Browse</p>
+      <h2>Shop by <em>category</em></h2>
+    </div>
+    <div class="cat-grid">
+      <button class="cat-tile reveal" onclick="setCategory('Audio',true)"><img src="assets/cat-audio.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?w=900&q=80&auto=format&fit=crop'" alt="Audio"><span class="cat-info"><strong>Audio</strong><small>Headphones · Earbuds · Speakers</small></span></button>
+      <button class="cat-tile reveal" onclick="setCategory('Wearables',true)"><img src="assets/cat-wearables.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1434493789847-2f02dc6ca35d?w=900&q=80&auto=format&fit=crop'" alt="Wearables"><span class="cat-info"><strong>Wearables</strong><small>Smart watches &amp; more</small></span></button>
+      <button class="cat-tile reveal" onclick="setCategory('Home',true)"><img src="assets/cat-home.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=900&q=80&auto=format&fit=crop'" alt="Home"><span class="cat-info"><strong>Home</strong><small>Lamps · Bottles · Living</small></span></button>
+      <button class="cat-tile reveal" onclick="setCategory('Accessories',true)"><img src="assets/cat-workspace.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=900&q=80&auto=format&fit=crop'" alt="Workspace"><span class="cat-info"><strong>Workspace</strong><small>Keyboards · Hubs · Desks</small></span></button>
+    </div>
+  </section>
+
+  <!-- FEATURED / CENTRE STAGE -->
+  <section class="stage-section" id="featured">
+    <div class="section-head center reveal">
+      <p class="eyebrow light">03 — Centre Stage</p>
+      <h2>Top rated, <em>in the spotlight</em></h2>
+      <p class="stage-sub">Our highest-rated pieces rotate through the stage. Tap a dot — or let them come to you.</p>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="stage-controls">
+      <button class="stage-arrow" onclick="stepStage(-1)" aria-label="Previous product">&#8592;</button>
       <div class="stage-dots" id="stageDots"></div>
-    </section>
-
-    <section id="collection">
-      <p class="eyebrow dark">03 — The Collection</p>
-      <h2 class="section-title">Every piece, <em>considered.</em></h2>
-      <div class="toolbar">
-        <input id="search" type="search" placeholder="Search the collection..." oninput="loadProducts()">
-        <div id="categories" class="categories"></div>
-        <select id="sort" onchange="loadProducts()">
-          <option value="featured">Featured</option>
-          <option value="price-low">Price: Low to High</option>
-          <option value="price-high">Price: High to Low</option>
-          <option value="rating">Top Rated</option>
-          <option value="name">Name A–Z</option>
-        </select>
-      </div>
-      <div id="productGrid" class="grid"></div>
-      <p id="emptyMsg" class="empty hidden">Nothing matches that search — try another word.</p>
-    </section>
-
-    <section class="story" id="story">
-      <p class="eyebrow dark">04 — How VELORA Works</p>
-      <h2 class="section-title">From cart to doorstep, <em>without fuss.</em></h2>
-      <div class="steps">
-        <article class="step reveal-l"><span>01</span><h3>Choose</h3><p>Browse twelve pieces only. No endless catalogue, no filler — each one earned its place.</p></article>
-        <article class="step reveal-c"><span>02</span><h3>Check out securely</h3><p>Your account, prices and stock are verified on our server. What you see is what you pay.</p></article>
-        <article class="step reveal-r"><span>03</span><h3>Follow your order</h3><p>Every order lives in My Orders with its items, total and status — cash on delivery if you prefer.</p></article>
-      </div>
-    </section>
-  </section>
-
-  <section id="view-detail" class="hidden">
-    <button class="back" onclick="showView('shop')">&larr; Back to collection</button>
-    <div id="detailContent"></div>
-    <h2 class="section-title">Pairs <em>beautifully</em> with</h2>
-    <div id="relatedGrid" class="grid"></div>
-  </section>
-
-  <section id="view-checkout" class="hidden">
-    <button class="back" onclick="showView('shop')">&larr; Continue shopping</button>
-    <p class="eyebrow dark">Checkout</p>
-    <h2 class="section-title">Almost <em>yours.</em></h2>
-    <div class="checkout-layout">
-      <form id="checkoutForm" class="card form" onsubmit="placeOrder(event)">
-        <label>Full name<input required id="co-name" placeholder="Your name"></label>
-        <label>Phone<input required id="co-phone" placeholder="03xx-xxxxxxx"></label>
-        <label>Address<input required id="co-address" placeholder="House, street, area"></label>
-        <label>City<input required id="co-city" placeholder="Quetta"></label>
-        <label>Payment method
-          <select id="co-payment"><option>Cash on Delivery</option><option>Debit / Credit Card</option><option>Bank Transfer</option></select>
-        </label>
-        <p class="error" id="checkoutError"></p>
-        <button class="primary big" type="submit">Place Order</button>
-      </form>
-      <aside class="card" id="checkoutSummary"></aside>
+      <button class="stage-arrow" onclick="stepStage(1)" aria-label="Next product">&#8594;</button>
     </div>
   </section>
 
-  <section id="view-orders" class="hidden">
-    <p class="eyebrow dark">Your Account</p>
-    <h2 class="section-title">My <em>Orders</em></h2>
-    <div id="ordersList"></div>
+  <!-- COLLECTION -->
+  <section class="section" id="collection">
+    <div class="section-head reveal">
+      <p class="eyebrow">04 — The Collection</p>
+      <h2>Every piece, <em>considered.</em></h2>
+    </div>
+    <div class="toolbar">
+      <label class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="search" type="search" placeholder="Search headphones, chair, bottle..." oninput="debouncedLoad()">
+      </label>
+      <select id="sort" onchange="loadProducts()" aria-label="Sort products">
+        <option value="featured">Featured</option>
+        <option value="price-low">Price: Low to High</option>
+        <option value="price-high">Price: High to Low</option>
+        <option value="rating">Top Rated</option>
+        <option value="name">Name A–Z</option>
+      </select>
+    </div>
+    <div id="categoriesBar" class="chips"></div>
+    <p class="result-count" id="resultCount"></p>
+    <div id="productGrid" class="grid"></div>
+    <p id="emptyMsg" class="empty hidden">Nothing matches that search — try another word.</p>
   </section>
 
-  <section id="view-success" class="hidden">
-    <div class="card success" id="successContent"></div>
+  <!-- HOW IT WORKS -->
+  <section class="section alt" id="how">
+    <div class="section-head reveal">
+      <p class="eyebrow">05 — How ordering works</p>
+      <h2>From cart to doorstep, <em>without fuss.</em></h2>
+    </div>
+    <div class="steps">
+      <article class="step reveal"><span class="step-no">01</span><h3>Choose</h3><p>Browse twelve pieces only. No endless catalogue, no filler — each one earned its place.</p></article>
+      <article class="step reveal"><span class="step-no">02</span><h3>Add to cart</h3><p>Your cart is saved on your device. Delivery is free over Rs 5,000, otherwise a flat Rs 250.</p></article>
+      <article class="step reveal"><span class="step-no">03</span><h3>Check out securely</h3><p>Prices and stock are verified on our server — what you see is exactly what you pay.</p></article>
+      <article class="step reveal"><span class="step-no">04</span><h3>Follow your order</h3><p>Every order lives in My Orders with its items, total and status. Cash on Delivery if you prefer.</p></article>
+    </div>
   </section>
+
+  <!-- WHY VELORA -->
+  <section class="why">
+    <div class="why-img reveal"><img src="assets/cat-home.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=900&q=80&auto=format&fit=crop'" alt="A calm, considered living space"></div>
+    <div class="why-copy reveal">
+      <p class="eyebrow">06 — Why VELORA</p>
+      <h2>Fewer, better things —<br><em>chosen one by one.</em></h2>
+      <p>VELORA is not a marketplace of everything. It is a short shelf of objects we would keep ourselves: honest materials, quiet design, and prices checked on the server before your order is placed.</p>
+      <ul class="why-list">
+        <li><strong>Server-verified prices &amp; stock</strong><span>No surprises at checkout, ever.</span></li>
+        <li><strong>Free delivery over Rs 5,000</strong><span>Flat Rs 250 below that, nationwide.</span></li>
+        <li><strong>Cash on Delivery</strong><span>Pay when your order reaches you.</span></li>
+      </ul>
+      <button class="btn-dark" onclick="goSection('collection')">Browse the shelf</button>
+    </div>
+  </section>
+
+  <!-- CTA -->
+  <section class="cta">
+    <p class="eyebrow light">The short shelf is open</p>
+    <h2>Find the piece your<br>desk has been <em>missing.</em></h2>
+    <button class="btn-brass big" onclick="goSection('collection')">Shop VELORA</button>
+  </section>
+</section>
+
+<!-- DETAIL -->
+<section id="view-detail" class="section hidden">
+  <button class="back" onclick="showView('shop')">&#8592; Back to collection</button>
+  <div id="detailContent"></div>
+  <div class="section-head" style="margin-top:64px"><p class="eyebrow">Pairs beautifully with</p><h2>You may also <em>like</em></h2></div>
+  <div id="relatedGrid" class="grid"></div>
+</section>
+
+<!-- CHECKOUT -->
+<section id="view-checkout" class="section hidden">
+  <button class="back" onclick="showView('shop')">&#8592; Continue shopping</button>
+  <div class="section-head"><p class="eyebrow">Checkout</p><h2>Almost <em>yours.</em></h2></div>
+  <div class="checkout-layout">
+    <form id="checkoutForm" class="card form" onsubmit="placeOrder(event)">
+      <label>Full name<input required id="co-name" placeholder="Your name" autocomplete="name"></label>
+      <label>Phone<input required id="co-phone" placeholder="03xx-xxxxxxx" autocomplete="tel"></label>
+      <label>Address<input required id="co-address" placeholder="House, street, area" autocomplete="street-address"></label>
+      <label>City<input required id="co-city" placeholder="Quetta" autocomplete="address-level2"></label>
+      <label>Payment method
+        <select id="co-payment"><option>Cash on Delivery</option><option>Debit / Credit Card</option><option>Bank Transfer</option></select>
+      </label>
+      <p class="error" id="checkoutError"></p>
+      <button class="btn-dark big" type="submit" id="placeBtn">Place Order</button>
+    </form>
+    <aside class="card summary-card" id="checkoutSummary"></aside>
+  </div>
+</section>
+
+<!-- ORDERS -->
+<section id="view-orders" class="section hidden">
+  <div class="section-head"><p class="eyebrow">Your Account</p><h2>My <em>Orders</em></h2></div>
+  <div id="ordersList"></div>
+</section>
+
+<!-- SUCCESS -->
+<section id="view-success" class="section hidden">
+  <div class="card success" id="successContent"></div>
+</section>
 </main>
 
+<!-- CART DRAWER -->
 <div id="cartOverlay" class="overlay hidden" onclick="toggleCart(false)"></div>
-<aside id="cartDrawer" class="drawer">
-  <div class="drawer-head"><h3>Your Cart</h3><button class="icon-btn" onclick="toggleCart(false)">&times;</button></div>
-  <div id="cartItems"></div>
+<aside id="cartDrawer" class="drawer" aria-label="Shopping cart">
+  <div class="drawer-head"><h3>Your Cart</h3><button class="icon-btn dark" onclick="toggleCart(false)" aria-label="Close cart">&times;</button></div>
+  <div class="ship-progress" id="shipProgress"></div>
+  <div id="cartItems" class="cart-items"></div>
   <div class="drawer-foot" id="cartFoot"></div>
 </aside>
 
+<!-- AUTH MODAL -->
 <div id="authModal" class="modal hidden">
   <div class="modal-card">
-    <button class="icon-btn modal-close" onclick="closeAuth()">&times;</button>
-    <p class="eyebrow dark">VELORA Account</p>
+    <button class="icon-btn dark modal-close" onclick="closeAuth()" aria-label="Close">&times;</button>
+    <span class="logo-mark large">V</span>
+    <p class="eyebrow" style="margin-top:14px">VELORA Account</p>
     <h3 id="authTitle">Welcome back</h3>
     <p class="muted" id="authSub">Log in to place and track your orders.</p>
-    <form onsubmit="submitAuth(event)" class="form">
-      <label id="nameField" class="hidden">Full name<input id="auth-name" placeholder="Your name"></label>
-      <label>Email<input id="auth-email" type="email" required placeholder="you@example.com"></label>
-      <label>Password<input id="auth-password" type="password" required placeholder="Minimum 6 characters"></label>
+    <form onsubmit="submitAuth(event)" class="form" style="margin-top:18px">
+      <label id="nameField" class="hidden">Full name<input id="auth-name" placeholder="Your name" autocomplete="name"></label>
+      <label>Email<input id="auth-email" type="email" required placeholder="you@example.com" autocomplete="email"></label>
+      <label>Password<input id="auth-password" type="password" required placeholder="Minimum 6 characters" autocomplete="current-password"></label>
       <p class="error" id="authError"></p>
-      <button class="primary big" id="authSubmit" type="submit">Log In</button>
+      <button class="btn-dark big" id="authSubmit" type="submit">Log In</button>
     </form>
     <p class="switch" id="authSwitch"></p>
-    <p class="demo-note">Demo account: demo@velora.pk / demo1234</p>
   </div>
 </div>
 
@@ -145,16 +232,33 @@
 <footer>
   <div class="footer-grid">
     <div class="footer-brand">
-      <span class="logo-mark big">V</span>
+      <span class="logo-mark large light">V</span>
       <h3>VELORA</h3>
-      <p><em>Curated Living &amp; Tech.</em><br>Twelve pieces, chosen slowly, delivered carefully.</p>
+      <p><em>Curated Living &amp; Tech.</em><br>Twelve pieces, chosen slowly,<br>delivered carefully.</p>
     </div>
-    <div><h4>Shop</h4><button onclick="showView('shop');document.getElementById('collection').scrollIntoView({behavior:'smooth'})">The Collection</button><button onclick="showView('shop');document.getElementById('showcase').scrollIntoView({behavior:'smooth'})">Centre Stage</button><button onclick="toggleCart(true)">Your Cart</button></div>
-    <div><h4>Account</h4><button onclick="showView('orders')">My Orders</button><button onclick="openAuth('login')">Log In</button><button onclick="openAuth('register')">Create Account</button></div>
-    <div><h4>Promise</h4><p>Free delivery over Rs 5,000</p><p>Cash on Delivery</p><p>Server-verified prices &amp; stock</p></div>
+    <div class="footer-col"><h4>Shop</h4>
+      <button onclick="goSection('categories')">Categories</button>
+      <button onclick="goSection('featured')">Centre Stage</button>
+      <button onclick="goSection('collection')">The Collection</button>
+      <button onclick="toggleCart(true)">Your Cart</button>
+    </div>
+    <div class="footer-col"><h4>Account</h4>
+      <button onclick="showView('orders')">My Orders</button>
+      <button onclick="openAuth('login')">Log In</button>
+      <button onclick="openAuth('register')">Create Account</button>
+    </div>
+    <div class="footer-col"><h4>The Promise</h4>
+      <p>Free delivery over Rs 5,000</p>
+      <p>Cash on Delivery nationwide</p>
+      <p>Server-verified prices &amp; stock</p>
+      <div class="trust-chips"><span>COD</span><span>Visa</span><span>Mastercard</span><span>Bank Transfer</span></div>
+    </div>
   </div>
-  <div class="footer-giant">VELORA</div>
-  <div class="footer-base"><span>© VELORA — CodeAlpha Full Stack Development · Task 1</span><span>Developed by <strong>Haris Khan</strong></span></div>
+  <div class="footer-giant" aria-hidden="true">VELORA</div>
+  <div class="footer-base">
+    <span>&copy; VELORA — CodeAlpha Full Stack Development · Task 1</span>
+    <span>Developed by <strong>Haris Khan</strong></span>
+  </div>
 </footer>
 <script src="app.js"></script>
 </body>

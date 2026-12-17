@@ -19,7 +19,7 @@ from flask import Flask, g, jsonify, request, send_from_directory
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
-DB_PATH = os.environ.get("DATABASE_PATH", os.path.join(BASE_DIR, "data.db"))
+DB_PATH = os.environ.get("DATABASE_PATH", "/tmp/velora-data.db" if os.environ.get("VERCEL") else os.path.join(BASE_DIR, "data.db"))
 # Secret from environment; dev fallback only for local learning. Set SECRET_KEY in production.
 SECRET = os.environ.get("SECRET_KEY", "codealpha-dev-secret-change-in-production")
 PORT = int(os.environ.get("PORT", "3000"))
@@ -329,6 +329,17 @@ def create_order():
     if not customer_name or not address or not city or not phone:
         return jsonify(error="Please fill name, address, city and phone."), 400
 
+    if not re.fullmatch(r"[0-9+\- ]{7,20}", phone):
+        return jsonify(error="Please enter a valid phone number."), 400
+    # Aggregate duplicate product lines so stock checks cannot be bypassed
+    merged = {}
+    for item in items:
+        if isinstance(item, dict):
+            try:
+                merged[int(item.get("product_id"))] = merged.get(int(item.get("product_id")), 0) + int(item.get("quantity"))
+            except (TypeError, ValueError):
+                pass
+    items = [{"product_id": k, "quantity": v} for k, v in merged.items()] or items
     db = get_db()
     lines, subtotal = [], 0.0
     for item in items:
