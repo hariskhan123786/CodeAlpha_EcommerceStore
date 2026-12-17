@@ -255,3 +255,14 @@ footer{background:var(--ink);color:var(--paper);padding:84px 28px 0;overflow:hid
 .hero-stats{flex-wrap:wrap;gap:20px 28px}.hero-stats strong{font-size:24px}
 .section-head{margin-bottom:32px}.stage{height:520px}
 .drawer-head h3{font-size:26px}.modal-card{padding:32px 24px}}
+
+/* forgot / reset password */
+.forgot-row{margin:2px 0 0;text-align:right}
+.forgot-row button{color:var(--brass);font-weight:800;font-size:14px}
+.forgot-row button:hover{text-decoration:underline}
+.form-success{color:#1e7b34;font-size:14px;font-weight:600;line-height:1.5}
+.form-success a{color:var(--brass);font-weight:800;text-decoration:underline}
+.reset-wrap{min-height:100svh;display:grid;place-items:center;padding:32px 18px}
+.reset-card{width:min(440px,100%);background:#fff;border:1px solid var(--line);border-radius:24px;padding:40px 36px;box-shadow:var(--shadow)}
+.reset-card h3{font-size:32px;margin:6px 0 8px}
+.reset-card .back-link{display:inline-block;margin-top:20px;color:var(--brass);font-weight:800}

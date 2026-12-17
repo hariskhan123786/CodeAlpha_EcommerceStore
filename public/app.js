@@ -201,19 +201,44 @@ function openAuth(mode) {
   authMode = mode;
   $('authModal').classList.remove('hidden');
   $('authError').textContent = '';
-  $('nameField').classList.toggle('hidden', mode === 'login');
-  $('authTitle').textContent = mode === 'login' ? 'Welcome back' : 'Create your account';
-  $('authSub').textContent = mode === 'login' ? 'Log in to place and track your orders.' : 'Register to start shopping in seconds.';
-  $('authSubmit').textContent = mode === 'login' ? 'Log In' : 'Register';
+  $('authSuccess').textContent = '';
+  $('authSuccess').classList.add('hidden');
+  $('nameField').classList.toggle('hidden', mode !== 'register');
+  $('passwordField').classList.toggle('hidden', mode === 'forgot');
+  $('auth-password').required = mode !== 'forgot';
+  $('forgotRow').classList.toggle('hidden', mode !== 'login');
+  $('authTitle').textContent = mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Create your account' : 'Forgot password?';
+  $('authSub').textContent = mode === 'login' ? 'Log in to place and track your orders.'
+    : mode === 'register' ? 'Register to start shopping in seconds.'
+    : 'Enter your account email and we will send you a link to choose a new password.';
+  $('authSubmit').textContent = mode === 'login' ? 'Log In' : mode === 'register' ? 'Register' : 'Send Reset Link';
   $('authSwitch').innerHTML = mode === 'login'
     ? `New here? <button onclick="openAuth('register')">Create account</button>`
-    : `Already have an account? <button onclick="openAuth('login')">Log in</button>`;
+    : mode === 'register'
+    ? `Already have an account? <button onclick="openAuth('login')">Log in</button>`
+    : `Remembered it? <button onclick="openAuth('login')">Log in</button>`;
 }
 function closeAuth() { $('authModal').classList.add('hidden'); }
 async function submitAuth(e) {
   e.preventDefault();
   $('authError').textContent = '';
+  $('authSuccess').textContent = '';
+  $('authSuccess').classList.add('hidden');
   try {
+    if (authMode === 'forgot') {
+      const data = await api('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: $('auth-email').value }) });
+      const box = $('authSuccess');
+      box.textContent = data.message || 'If an account exists for that email, a password reset link has been sent.';
+      if (data.dev_reset_link) { // local development only; never returned in production
+        box.appendChild(document.createElement('br'));
+        const link = document.createElement('a');
+        link.href = data.dev_reset_link;
+        link.textContent = 'Open reset link (local dev only)';
+        box.appendChild(link);
+      }
+      box.classList.remove('hidden');
+      return;
+    }
     const body = { email: $('auth-email').value, password: $('auth-password').value };
     if (authMode === 'register') body.name = $('auth-name').value;
     const data = await api('/api/auth/' + authMode, { method: 'POST', body: JSON.stringify(body) });

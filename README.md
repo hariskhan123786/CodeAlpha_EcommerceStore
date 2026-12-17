@@ -13,7 +13,7 @@ Professional full-stack e-commerce store for the CodeAlpha Full Stack Developmen
 - **Backend:** Python + Flask
 - **Database:** Postgres/Supabase when `DATABASE_URL` env is set (permanent, tables `velora_users`, `velora_products`, `velora_orders`, `velora_order_items`, auto-seeded if empty); otherwise local SQLite (`data.db`, auto-created with seed data on first run)
 - **Frontend:** HTML, CSS, JavaScript (in `public/`, served by Flask — fully connected)
-- **Auth:** PBKDF2 password hashing + signed expiring token
+- **Auth:** PBKDF2 password hashing + signed expiring token (custom auth on the Supabase Postgres database — not Supabase Auth)
 
 ## Features
 
@@ -21,6 +21,7 @@ Professional full-stack e-commerce store for the CodeAlpha Full Stack Developmen
 - Product details page with quantity picker, stock, rating and related products
 - Shopping cart drawer (quantity +/-, remove, saved in browser)
 - User registration / login
+- Forgot password: "Forgot password?" on the login screen emails a single-use reset link (token stored only as a SHA-256 hash, 30-minute expiry) to `/reset-password`; the response is generic so it never reveals whether an email is registered
 - Checkout with order processing (stock check + stock reduction, server-side price calculation)
 - My Orders history
 - Owner admin dashboard at `/admin` (admin login): stats, all orders with items/address, order status change (Placed/Shipped/Delivered/Cancelled), product price/stock edit, users list — normal users get 403
@@ -73,7 +74,7 @@ Open the website, create an account from **Register**, then sign in to use check
 
 ## Database
 
-Tables (both Postgres and SQLite): `velora_users`, `velora_products`, `velora_orders`, `velora_order_items`.
+Tables (both Postgres and SQLite): `velora_users`, `velora_products`, `velora_orders`, `velora_order_items`, `velora_password_resets`.
 `data.db` is created automatically on first run, seeded with 12 products.
 
 ## API Routes
@@ -83,6 +84,9 @@ Tables (both Postgres and SQLite): `velora_users`, `velora_products`, `velora_or
 | GET | `/api/health` | Health check |
 | POST | `/api/auth/register` | Register |
 | POST | `/api/auth/login` | Login |
+| POST | `/api/auth/forgot-password` | Request password reset link (generic response) |
+| POST | `/api/auth/reset-password` | Set a new password with the reset token |
+| GET | `/reset-password?token=...` | Reset password page |
 | GET | `/api/auth/me` | Current user (auth) |
 | GET | `/api/products?search=&category=&sort=` | Products list |
 | GET | `/api/products/<id>` | Product detail + related |
@@ -105,6 +109,17 @@ Tables (both Postgres and SQLite): `velora_users`, `velora_products`, `velora_or
 - User and product text is HTML-escaped in the frontend (XSS safe)
 - Security headers: CSP, X-Frame-Options, nosniff, Referrer-Policy
 - Set the `SECRET_KEY` environment variable in production
+- Reset tokens are random, stored only as SHA-256 hashes, expire in 30 minutes, are single-use, and requesting a new link invalidates older ones
+
+## Password Reset Email Setup
+
+Reset emails are sent through [Resend](https://resend.com). To enable real email delivery, set these environment variables (locally or in Vercel → Project → Settings → Environment Variables) and redeploy:
+
+- `RESEND_API_KEY` — API key from your Resend account
+- `EMAIL_FROM` — verified sender, e.g. `VELORA <noreply@yourdomain.com>` (the domain must be verified in Resend; for testing, Resend's `onboarding@resend.dev` sender only delivers to your own account email)
+- `APP_BASE_URL` (optional, recommended) — e.g. `https://velora-store-beta.vercel.app`, pins the reset-link origin
+
+Without `RESEND_API_KEY` + `EMAIL_FROM` no email is sent. In local development only (never on Vercel), the forgot-password response then includes a `dev_reset_link` so the flow can still be tested end to end. `GET /api/health` reports `password_reset_email: "resend"` or `"not-configured"`.
 
 ## Limitations
 

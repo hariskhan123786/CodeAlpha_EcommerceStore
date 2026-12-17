@@ -13,6 +13,8 @@ import re
 import secrets
 import sqlite3
 import time
+import urllib.error
+import urllib.request
 from functools import wraps
 
 from flask import Flask, g, jsonify, request, send_from_directory
@@ -25,6 +27,16 @@ DB_PATH = os.environ.get("DATABASE_PATH", "/tmp/velora-data.db" if os.environ.ge
 # Secret from environment; dev fallback only for local learning. Set SECRET_KEY in production.
 SECRET = os.environ.get("SECRET_KEY", "codealpha-dev-secret-change-in-production")
 PORT = int(os.environ.get("PORT", "3000"))
+# Password-reset email (Resend). Both must be set for real email delivery:
+#   RESEND_API_KEY  - API key from resend.com
+#   EMAIL_FROM      - verified sender, e.g. "VELORA <noreply@yourdomain.com>"
+# Optional APP_BASE_URL pins the reset-link origin (recommended in production
+# so the link never depends on the request Host header).
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+EMAIL_FROM = os.environ.get("EMAIL_FROM", "").strip()
+APP_BASE_URL = os.environ.get("APP_BASE_URL", "").strip().rstrip("/")
+RESET_TOKEN_TTL = 30 * 60  # 30 minutes
+IS_VERCEL = bool(os.environ.get("VERCEL"))
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024  # 1 MB request limit
@@ -54,6 +66,7 @@ class _Cursor:
     def __init__(self, cur, lastrowid=None):
         self._cur = cur
         self.lastrowid = lastrowid
+        self.rowcount = getattr(cur, "rowcount", -1)
 
     def fetchone(self):
         return self._cur.fetchone()
@@ -228,6 +241,16 @@ def init_db():
               price NUMERIC NOT NULL,
               quantity INTEGER NOT NULL CHECK(quantity > 0)
             )""",
+            # Only the SHA-256 hash of the reset token is stored (never the
+            # token itself). expires_at / used_at are Unix epoch seconds.
+            """CREATE TABLE IF NOT EXISTS velora_password_resets (
+              id BIGSERIAL PRIMARY KEY,
+              user_id BIGINT NOT NULL REFERENCES velora_users(id) ON DELETE CASCADE,
+              token_hash TEXT UNIQUE NOT NULL,
+              expires_at BIGINT NOT NULL,
+              used_at BIGINT,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""",
         ):
             db.execute(stmt)
     else:
@@ -272,6 +295,14 @@ def init_db():
               product_name TEXT NOT NULL,
               price REAL NOT NULL,
               quantity INTEGER NOT NULL CHECK(quantity > 0)
+            );
+            CREATE TABLE IF NOT EXISTS velora_password_resets (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id INTEGER NOT NULL REFERENCES velora_users(id) ON DELETE CASCADE,
+              token_hash TEXT UNIQUE NOT NULL,
+              expires_at INTEGER NOT NULL,
+              used_at INTEGER,
+              created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             """
         )
@@ -427,6 +458,138 @@ def me():
     if not user:
         return jsonify(error="User not found."), 404
     return jsonify(user=public_user(user))
+
+
+# ---------------- Forgot / reset password ----------------
+# Existing custom auth + Supabase Postgres (or SQLite) — this is NOT
+# Supabase Auth. Tokens are random, stored only as SHA-256 hashes,
+# expire after 30 minutes and are single-use.
+def _reset_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def send_reset_email(to_email: str, reset_link: str) -> bool:
+    """Send via Resend API when RESEND_API_KEY + EMAIL_FROM are set."""
+    if not RESEND_API_KEY or not EMAIL_FROM:
+        return False
+    payload = json.dumps({
+        "from": EMAIL_FROM,
+        "to": [to_email],
+        "subject": "Reset your VELORA password",
+        "text": (
+            "Hi,\n\nWe received a request to reset your VELORA password.\n"
+            f"Open this link to choose a new password (valid for 30 minutes):\n{reset_link}\n\n"
+            "If you did not request this, you can safely ignore this email — "
+            "your password will not change.\n\nVELORA — Curated Living & Tech"
+        ),
+        "html": (
+            "<p>Hi,</p><p>We received a request to reset your VELORA password.</p>"
+            f'<p><a href="{reset_link}">Choose a new password</a> '
+            "(this link is valid for 30 minutes and can be used once).</p>"
+            "<p>If you did not request this, you can safely ignore this email — "
+            "your password will not change.</p><p>VELORA — Curated Living &amp; Tech</p>"
+        ),
+    }).encode()
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {RESEND_API_KEY}",
+            "Content-Type": "application/json",
+            "User-Agent": "VELORA-Store/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except Exception as exc:  # never leak the token/link into logs or response
+        print(f"Password reset email failed: {type(exc).__name__}")
+        return False
+
+
+@app.get("/reset-password")
+def reset_password_page():
+    return send_from_directory(PUBLIC_DIR, "reset-password.html")
+
+
+@app.post("/api/auth/forgot-password")
+def forgot_password():
+    data = request.get_json(silent=True) or {}
+    email = clean_text(data.get("email"), 120).lower()
+    # Generic response always — never reveals whether the email exists.
+    response = {
+        "ok": True,
+        "message": "If an account exists for that email, a password reset link has been sent.",
+    }
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        return jsonify(response)
+    db = get_db()
+    user = db.execute("SELECT * FROM velora_users WHERE email = ?", (email,)).fetchone()
+    if not user:
+        return jsonify(response)
+    now = int(time.time())
+    token = secrets.token_urlsafe(32)
+    # Any earlier unused links for this user stop working.
+    db.execute(
+        "UPDATE velora_password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+        (now, user["id"]),
+    )
+    db.execute(
+        "INSERT INTO velora_password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)",
+        (user["id"], _reset_token_hash(token), now + RESET_TOKEN_TTL),
+    )
+    db.commit()
+    base = APP_BASE_URL or request.url_root.rstrip("/")
+    reset_link = f"{base}/reset-password?token={token}"
+    email_sent = send_reset_email(email, reset_link)
+    if not email_sent and not IS_VERCEL:
+        # Local/dev only (never on Vercel): return the link so the flow can
+        # be tested before Resend env vars are configured.
+        response["dev_reset_link"] = reset_link
+        response["dev_note"] = (
+            "Email is not configured (set RESEND_API_KEY and EMAIL_FROM). "
+            "This reset link is shown only in local development."
+        )
+    return jsonify(response)
+
+
+@app.post("/api/auth/reset-password")
+def reset_password():
+    data = request.get_json(silent=True) or {}
+    token = str(data.get("token") or "").strip()
+    password = str(data.get("password") or "")
+    if len(password) < 6:
+        return jsonify(error="Password must be at least 6 characters."), 400
+    if not token:
+        return jsonify(error="This reset link is invalid or has expired. Please request a new one."), 400
+    db = get_db()
+    row = db.execute(
+        "SELECT * FROM velora_password_resets WHERE token_hash = ?",
+        (_reset_token_hash(token),),
+    ).fetchone()
+    now = int(time.time())
+    if not row or row["used_at"] is not None or int(row["expires_at"]) <= now:
+        return jsonify(error="This reset link is invalid or has expired. Please request a new one."), 400
+    # Claim the token first (single use, even under concurrent requests).
+    claimed = db.execute(
+        "UPDATE velora_password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL",
+        (now, row["id"]),
+    )
+    if claimed.rowcount != 1:
+        db.rollback()
+        return jsonify(error="This reset link is invalid or has expired. Please request a new one."), 400
+    db.execute(
+        "UPDATE velora_users SET password_hash = ? WHERE id = ?",
+        (hash_password(password), row["user_id"]),
+    )
+    # Invalidate any other outstanding links for this user.
+    db.execute(
+        "UPDATE velora_password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+        (now, row["user_id"]),
+    )
+    db.commit()
+    return jsonify(ok=True, message="Password updated. Please log in with your new password.")
 
 
 # ---------------- Products API ----------------
@@ -699,7 +862,8 @@ def admin_users():
 @app.get("/api/health")
 def health():
     return jsonify(ok=True, app="VELORA E-commerce Store (Python/Flask)",
-                   database="postgres" if USE_POSTGRES else "sqlite")
+                   database="postgres" if USE_POSTGRES else "sqlite",
+                   password_reset_email="resend" if (RESEND_API_KEY and EMAIL_FROM) else "not-configured")
 
 
 @app.errorhandler(404)
