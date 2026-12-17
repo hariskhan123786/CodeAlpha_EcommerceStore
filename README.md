@@ -62,15 +62,14 @@ python app.py
 
 Phir browser mein kholo: `http://localhost:3000`
 
-## Demo Login
+## Account
 
-- Email: `demo@velora.pk`
-- Password: `demo1234`
+Website khol kar **Register** se apna account banao, phir login karke checkout aur My Orders use karo.
 
 ## Database
 
 SQLite tables: `users`, `products`, `orders`, `order_items`.
-`data.db` pehli run par auto ban jati hai, 12 products aur demo account ke sath.
+`data.db` pehli run par auto ban jati hai, 12 products ke sath.
 
 ## API Routes
 
