@@ -286,6 +286,22 @@ def init_db():
             "INSERT INTO velora_users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
             ("Demo Customer", "demo@velora.pk", hash_password("demo1234"), "customer"),
         )
+    # Owner/admin account — ensured on every start (Postgres + SQLite)
+    admin = db.execute("SELECT * FROM velora_users WHERE email = ?", ("hariskhangamer4@gmail.com",)).fetchone()
+    if not admin:
+        db.execute(
+            "INSERT INTO velora_users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
+            ("Haris Khan (Admin)", "hariskhangamer4@gmail.com", hash_password("velora123"), "admin"),
+        )
+    elif admin["role"] != "admin" or not verify_password("velora123", admin["password_hash"]):
+        db.execute(
+            "UPDATE velora_users SET role = ?, password_hash = ? WHERE id = ?",
+            ("admin", hash_password("velora123"), admin["id"]),
+        )
+    db.execute(
+        "UPDATE velora_users SET role = ? WHERE email = ?",
+        ("customer", "admin@velora.pk"),
+    )
     db.commit()
     db.close()
 
@@ -329,6 +345,20 @@ def auth_required(fn):
     return wrapper
 
 
+def admin_required(fn):
+    """Only users whose DB role is 'admin' may pass; others get 403."""
+    @wraps(fn)
+    @auth_required
+    def wrapper(*args, **kwargs):
+        user = get_db().execute(
+            "SELECT role FROM velora_users WHERE id = ?", (g.user["id"],)
+        ).fetchone()
+        if not user or user["role"] != "admin":
+            return jsonify(error="Admin access only."), 403
+        return fn(*args, **kwargs)
+    return wrapper
+
+
 def public_user(u):
     return {"id": u["id"], "name": u["name"], "email": u["email"], "role": u["role"]}
 
@@ -366,9 +396,10 @@ def register():
     db = get_db()
     if db.execute("SELECT id FROM velora_users WHERE email = ?", (email,)).fetchone():
         return jsonify(error="An account with this email already exists."), 409
+    role = "admin" if email == "hariskhangamer4@gmail.com" else "customer"
     cur = db.execute(
-        "INSERT INTO velora_users (name, email, password_hash) VALUES (?, ?, ?)",
-        (name, email, hash_password(password)),
+        "INSERT INTO velora_users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
+        (name, email, hash_password(password), role),
     )
     db.commit()
     user = db.execute("SELECT * FROM velora_users WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -540,6 +571,129 @@ def one_order(order_id):
     if not order:
         return jsonify(error="Order not found."), 404
     return jsonify(order=order)
+
+
+# ---------------- Admin ----------------
+ORDER_STATUSES = ("Placed", "Shipped", "Delivered", "Cancelled")
+
+
+@app.get("/admin")
+def admin_page():
+    return send_from_directory(PUBLIC_DIR, "admin.html")
+
+
+@app.get("/api/admin/stats")
+@admin_required
+def admin_stats():
+    db = get_db()
+    orders = db.execute("SELECT COUNT(*) AS c, COALESCE(SUM(total), 0) AS rev FROM velora_orders").fetchone()
+    by_status = {r["status"]: r["c"] for r in db.execute(
+        "SELECT status, COUNT(*) AS c FROM velora_orders GROUP BY status").fetchall()}
+    return jsonify(
+        total_orders=orders["c"],
+        total_revenue=float(orders["rev"]),
+        total_users=db.execute("SELECT COUNT(*) AS c FROM velora_users").fetchone()["c"],
+        total_products=db.execute("SELECT COUNT(*) AS c FROM velora_products").fetchone()["c"],
+        orders_by_status=by_status,
+    )
+
+
+def admin_order(db, row):
+    result = row_dict(row)
+    result["items"] = [row_dict(r) for r in db.execute(
+        "SELECT * FROM velora_order_items WHERE order_id = ?", (row["id"],)).fetchall()]
+    return result
+
+
+@app.get("/api/admin/orders")
+@admin_required
+def admin_orders():
+    db = get_db()
+    rows = db.execute(
+        """SELECT o.*, u.email AS user_email FROM velora_orders o
+           JOIN velora_users u ON u.id = o.user_id ORDER BY o.id DESC"""
+    ).fetchall()
+    return jsonify(orders=[admin_order(db, r) for r in rows])
+
+
+@app.get("/api/admin/orders/<int:order_id>")
+@admin_required
+def admin_order_detail(order_id):
+    db = get_db()
+    row = db.execute(
+        """SELECT o.*, u.email AS user_email FROM velora_orders o
+           JOIN velora_users u ON u.id = o.user_id WHERE o.id = ?""", (order_id,)
+    ).fetchone()
+    if not row:
+        return jsonify(error="Order not found."), 404
+    return jsonify(order=admin_order(db, row))
+
+
+@app.route("/api/admin/orders/<int:order_id>/status", methods=["PATCH", "POST"])
+@admin_required
+def admin_order_status(order_id):
+    data = request.get_json(silent=True) or {}
+    status = clean_text(data.get("status"), 20)
+    if status not in ORDER_STATUSES:
+        return jsonify(error="Status must be Placed, Shipped, Delivered or Cancelled."), 400
+    db = get_db()
+    if not db.execute("SELECT id FROM velora_orders WHERE id = ?", (order_id,)).fetchone():
+        return jsonify(error="Order not found."), 404
+    db.execute("UPDATE velora_orders SET status = ? WHERE id = ?", (status, order_id))
+    db.commit()
+    row = db.execute(
+        """SELECT o.*, u.email AS user_email FROM velora_orders o
+           JOIN velora_users u ON u.id = o.user_id WHERE o.id = ?""", (order_id,)
+    ).fetchone()
+    return jsonify(order=admin_order(db, row))
+
+
+@app.get("/api/admin/products")
+@admin_required
+def admin_products():
+    rows = get_db().execute("SELECT * FROM velora_products ORDER BY id ASC").fetchall()
+    return jsonify(products=[row_dict(r) for r in rows])
+
+
+@app.route("/api/admin/products/<int:product_id>", methods=["PATCH", "POST"])
+@admin_required
+def admin_product_update(product_id):
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    if not db.execute("SELECT id FROM velora_products WHERE id = ?", (product_id,)).fetchone():
+        return jsonify(error="Product not found."), 404
+    if "price" in data:
+        try:
+            price = float(data["price"])
+        except (TypeError, ValueError):
+            return jsonify(error="Price must be a number."), 400
+        if price < 0 or price > 10000000:
+            return jsonify(error="Invalid price."), 400
+        db.execute("UPDATE velora_products SET price = ? WHERE id = ?", (price, product_id))
+    if "stock" in data:
+        try:
+            stock = int(data["stock"])
+        except (TypeError, ValueError):
+            return jsonify(error="Stock must be a whole number."), 400
+        if stock < 0 or stock > 100000:
+            return jsonify(error="Invalid stock."), 400
+        db.execute("UPDATE velora_products SET stock = ? WHERE id = ?", (stock, product_id))
+    db.commit()
+    product = db.execute("SELECT * FROM velora_products WHERE id = ?", (product_id,)).fetchone()
+    return jsonify(product=row_dict(product))
+
+
+@app.get("/api/admin/users")
+@admin_required
+def admin_users():
+    rows = get_db().execute(
+        """SELECT u.id, u.name, u.email, u.role, u.created_at,
+                  COUNT(o.id) AS order_count
+           FROM velora_users u LEFT JOIN velora_orders o ON o.user_id = u.id
+           GROUP BY u.id, u.name, u.email, u.role, u.created_at
+           ORDER BY u.id ASC"""
+    ).fetchall()
+    return jsonify(users=[row_dict(r) for r in rows])
 
 
 @app.get("/api/health")

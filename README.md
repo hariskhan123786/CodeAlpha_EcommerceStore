@@ -19,6 +19,7 @@ Professional full-stack e-commerce store for the CodeAlpha Full Stack Developmen
 - User registration / login
 - Checkout with order processing (stock check + stock reduction, server-side price calculation)
 - My Orders history
+- Owner admin dashboard at `/admin` (admin login): stats, all orders with items/address, order status change (Placed/Shipped/Delivered/Cancelled), product price/stock edit, users list — normal users get 403
 - Delivery: FREE on Rs 5,000+, otherwise Rs 250
 - Mobile responsive premium UI with 3D scroll animations
 
@@ -84,6 +85,11 @@ Tables (Postgres + SQLite dono): `velora_users`, `velora_products`, `velora_orde
 | POST | `/api/orders` | Place order (auth) |
 | GET | `/api/orders` | My orders (auth) |
 | GET | `/api/orders/<id>` | One own order (auth) |
+| GET | `/api/admin/stats` | Admin stats (admin only) |
+| GET | `/api/admin/orders` | All orders (admin only) |
+| PATCH | `/api/admin/orders/<id>/status` | Change order status (admin only) |
+| GET/PATCH | `/api/admin/products[/<id>]` | Products list / price-stock edit (admin only) |
+| GET | `/api/admin/users` | Users list (admin only) |
 
 ## Security
 
