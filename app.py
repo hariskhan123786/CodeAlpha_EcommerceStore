@@ -8,10 +8,13 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
 import sqlite3
+import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -24,8 +27,26 @@ USE_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 DB_PATH = os.environ.get("DATABASE_PATH", "/tmp/velora-data.db" if os.environ.get("VERCEL") else os.path.join(BASE_DIR, "data.db"))
-# Secret from environment; dev fallback only for local learning. Set SECRET_KEY in production.
-SECRET = os.environ.get("SECRET_KEY", "codealpha-dev-secret-change-in-production")
+# Token-signing secret MUST come from the environment in production.
+# There is deliberately NO known/hardcoded fallback: if SECRET_KEY is unset we
+# generate a random per-process secret, so tokens can never be forged from
+# public source code. (Without SECRET_KEY, sessions simply do not survive a
+# restart / serverless cold start — set SECRET_KEY in Vercel env vars.)
+SECRET = os.environ.get("SECRET_KEY", "").strip()
+if not SECRET:
+    SECRET = secrets.token_hex(32)
+    print("WARNING: SECRET_KEY env var is not set; using a random per-process "
+          "secret. Set SECRET_KEY in production so sessions stay valid.",
+          file=sys.stderr)
+# Optional first-admin bootstrap for a FRESH database only. If both are set
+# and no user with ADMIN_EMAIL exists yet, that admin is created once. The
+# password is never reset on startup and never hardcoded.
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+# Local-dev-only escape hatch for the forgot-password flow (never on Vercel).
+ALLOW_DEV_RESET_LINK = os.environ.get("ALLOW_DEV_RESET_LINK", "") == "1"
+PASSWORD_MIN_LEN = 8
+PASSWORD_MAX_LEN = 128
 PORT = int(os.environ.get("PORT", "3000"))
 # Password-reset email (Resend). Both must be set for real email delivery:
 #   RESEND_API_KEY  - API key from resend.com
@@ -48,10 +69,23 @@ def security_headers(resp):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+    resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    resp.headers["X-Permitted-Cross-Domain-Policies"] = "none"
+    # NOTE: script-src keeps 'unsafe-inline' because the pages use inline
+    # onclick handlers; all user/product text is HTML-escaped before it is
+    # inserted. Removing it needs an addEventListener refactor (see README).
     resp.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
-        "script-src 'self' 'unsafe-inline'; connect-src 'self'"
+        "default-src 'self'; img-src 'self' data: https://images.unsplash.com; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src https://fonts.gstatic.com; "
+        "script-src 'self' 'unsafe-inline'; connect-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
     )
+    if IS_VERCEL or request.is_secure or request.headers.get("X-Forwarded-Proto") == "https":
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    if request.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
@@ -163,11 +197,14 @@ def close_db(_exc):
         db.close()
 
 
+PBKDF2_ITERATIONS = 600_000  # OWASP-recommended for PBKDF2-HMAC-SHA256
+
+
 def hash_password(password: str) -> str:
-    """PBKDF2-HMAC-SHA256, 260k iterations, random salt."""
+    """PBKDF2-HMAC-SHA256, 600k iterations, random salt."""
     salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 260_000)
-    return f"pbkdf2_sha256$260000${salt.hex()}${digest.hex()}"
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${digest.hex()}"
 
 
 def verify_password(password: str, stored: str) -> bool:
@@ -179,6 +216,15 @@ def verify_password(password: str, stored: str) -> bool:
         return hmac.compare_digest(candidate.hex(), digest_hex)
     except Exception:
         return False
+
+
+# Verified against when the email does not exist, so login response time does
+# not reveal whether an account is registered (timing enumeration).
+_DUMMY_HASH = (
+    f"pbkdf2_sha256${PBKDF2_ITERATIONS}$"
+    "000102030405060708090a0b0c0d0e0f$"
+    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+)
 
 
 SEED_PRODUCTS = [
@@ -306,33 +352,38 @@ def init_db():
             );
             """
         )
+    # Migration: password_changed_at (epoch ms) lets a password reset
+    # invalidate every token issued before it.
+    if USE_POSTGRES:
+        db.execute("ALTER TABLE velora_users ADD COLUMN IF NOT EXISTS "
+                   "password_changed_at BIGINT NOT NULL DEFAULT 0")
+    else:
+        cols = [r[1] for r in db.conn.execute("PRAGMA table_info(velora_users)").fetchall()]
+        if "password_changed_at" not in cols:
+            db.conn.execute("ALTER TABLE velora_users ADD COLUMN "
+                            "password_changed_at INTEGER NOT NULL DEFAULT 0")
     count = db.execute("SELECT COUNT(*) AS c FROM velora_products").fetchone()["c"]
     if count == 0:
         db.executemany(
             "INSERT INTO velora_products (id, name, description, price, category, stock, rating, hue, icon) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(i + 1, n, d, p, c, s, r, str(h), ic) for i, (n, d, p, c, s, r, h, ic) in enumerate(SEED_PRODUCTS)],
         )
-    if not db.execute("SELECT id FROM velora_users WHERE email = ?", ("demo@velora.pk",)).fetchone():
-        db.execute(
-            "INSERT INTO velora_users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
-            ("Demo Customer", "demo@velora.pk", hash_password("demo1234"), "customer"),
-        )
-    # Owner/admin account — ensured on every start (Postgres + SQLite)
-    admin = db.execute("SELECT * FROM velora_users WHERE email = ?", ("hariskhangamer4@gmail.com",)).fetchone()
-    if not admin:
-        db.execute(
-            "INSERT INTO velora_users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
-            ("Haris Khan (Admin)", "hariskhangamer4@gmail.com", hash_password("velora123"), "admin"),
-        )
-    elif admin["role"] != "admin" or not verify_password("velora123", admin["password_hash"]):
-        db.execute(
-            "UPDATE velora_users SET role = ?, password_hash = ? WHERE id = ?",
-            ("admin", hash_password("velora123"), admin["id"]),
-        )
-    db.execute(
-        "UPDATE velora_users SET role = ? WHERE email = ?",
-        ("customer", "admin@velora.pk"),
-    )
+    # No demo/seed accounts with known passwords. An old seeded demo account
+    # (never had its password changed) gets a random password so the public
+    # default credential stops working; the row/orders are kept.
+    demo = db.execute("SELECT * FROM velora_users WHERE email = ?",
+                      ("demo@velora.pk",)).fetchone()
+    if demo and not demo["password_changed_at"]:
+        db.execute("UPDATE velora_users SET password_hash = ?, password_changed_at = ? WHERE id = ?",
+                   (hash_password(secrets.token_urlsafe(32)), int(time.time() * 1000), demo["id"]))
+    # First-admin bootstrap for a FRESH database only, from env vars. An
+    # existing admin's password/role is never touched or reset on startup.
+    if ADMIN_EMAIL and ADMIN_PASSWORD:
+        if not db.execute("SELECT id FROM velora_users WHERE email = ?", (ADMIN_EMAIL,)).fetchone():
+            db.execute(
+                "INSERT INTO velora_users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
+                ("Store Admin", ADMIN_EMAIL, hash_password(ADMIN_PASSWORD), "admin"),
+            )
     db.commit()
     db.close()
 
@@ -347,6 +398,7 @@ def sign_token(user) -> str:
     payload = {
         "id": user["id"], "name": user["name"], "email": user["email"],
         "role": user["role"], "exp": int(time.time()) + 7 * 24 * 3600,
+        "iat_ms": int(time.time() * 1000),
     }
     body = _b64(json.dumps(payload).encode())
     sig = hmac.new(SECRET.encode(), f"{header}.{body}".encode(), hashlib.sha256).digest()
@@ -371,7 +423,19 @@ def auth_required(fn):
                 return jsonify(error="Session expired. Please log in again."), 401
         except Exception:
             return jsonify(error="Invalid session."), 401
-        g.user = payload
+        # Verify against the DB on every request: deleted users lose access,
+        # role changes apply immediately, and a password reset invalidates
+        # every token issued before it.
+        row = get_db().execute(
+            "SELECT id, name, email, role, password_changed_at FROM velora_users WHERE id = ?",
+            (payload.get("id"),),
+        ).fetchone()
+        if not row:
+            return jsonify(error="Invalid session. Please log in again."), 401
+        if int(payload.get("iat_ms") or 0) < int(row["password_changed_at"] or 0):
+            return jsonify(error="Session expired. Please log in again."), 401
+        g.user = {"id": row["id"], "name": row["name"],
+                  "email": row["email"], "role": row["role"]}
         return fn(*args, **kwargs)
     return wrapper
 
@@ -381,10 +445,8 @@ def admin_required(fn):
     @wraps(fn)
     @auth_required
     def wrapper(*args, **kwargs):
-        user = get_db().execute(
-            "SELECT role FROM velora_users WHERE id = ?", (g.user["id"],)
-        ).fetchone()
-        if not user or user["role"] != "admin":
+        # g.user["role"] comes from the DB (see auth_required), never the token.
+        if g.user["role"] != "admin":
             return jsonify(error="Admin access only."), 403
         return fn(*args, **kwargs)
     return wrapper
@@ -395,7 +457,56 @@ def public_user(u):
 
 
 def clean_text(value, max_len=200):
-    return str(value or "").strip()[:max_len]
+    if not isinstance(value, str):
+        return ""
+    # Strip control characters (incl. CR/LF) so stored text cannot break
+    # headers/logs or smuggle markup structure.
+    value = re.sub(r"[\x00-\x1f\x7f]", " ", value)
+    return value.strip()[:max_len]
+
+
+# ---------------- Rate limiting ----------------
+# In-memory sliding window. On serverless each instance has its own counter,
+# so this slows brute force / spam rather than being a hard global cap;
+# a shared store (e.g. Upstash/Redis) is the upgrade path.
+_rate_lock = threading.Lock()
+_rate_hits = {}
+
+
+def _client_ip():
+    # Vercel sets X-Forwarded-For with the real client IP first.
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
+def rate_limited(key, limit, window_seconds):
+    """True (and records nothing) if `key` already hit `limit` in window."""
+    now = time.time()
+    with _rate_lock:
+        hits = [t for t in _rate_hits.get(key, []) if now - t < window_seconds]
+        _rate_hits[key] = hits
+        return len(hits) >= limit
+
+
+def rate_record(key):
+    with _rate_lock:
+        _rate_hits.setdefault(key, []).append(time.time())
+        if len(_rate_hits) > 10000:  # bound memory
+            _rate_hits.clear()
+
+
+def rate_clear(key):
+    with _rate_lock:
+        _rate_hits.pop(key, None)
+
+
+def too_many_requests():
+    resp = jsonify(error="Too many attempts. Please wait a few minutes and try again.")
+    resp.status_code = 429
+    resp.headers["Retry-After"] = "300"
+    return resp
 
 
 # ---------------- Frontend ----------------
@@ -414,23 +525,27 @@ def static_files(filename):
 # ---------------- Auth API ----------------
 @app.post("/api/auth/register")
 def register():
+    if rate_limited(f"register:{_client_ip()}", 10, 3600):
+        return too_many_requests()
+    rate_record(f"register:{_client_ip()}")
     data = request.get_json(silent=True) or {}
     name = clean_text(data.get("name"), 80)
     email = clean_text(data.get("email"), 120).lower()
-    password = str(data.get("password") or "")
+    password = data.get("password") if isinstance(data.get("password"), str) else ""
     if not name or not email or not password:
         return jsonify(error="Name, email and password are required."), 400
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         return jsonify(error="Please enter a valid email."), 400
-    if len(password) < 6:
-        return jsonify(error="Password must be at least 6 characters."), 400
+    if len(password) < PASSWORD_MIN_LEN or len(password) > PASSWORD_MAX_LEN:
+        return jsonify(error=f"Password must be {PASSWORD_MIN_LEN}-{PASSWORD_MAX_LEN} characters."), 400
     db = get_db()
     if db.execute("SELECT id FROM velora_users WHERE email = ?", (email,)).fetchone():
         return jsonify(error="An account with this email already exists."), 409
-    role = "admin" if email == "hariskhangamer4@gmail.com" else "customer"
+    # Self-registration is ALWAYS a customer — admin is only ever granted
+    # via the ADMIN_EMAIL/ADMIN_PASSWORD bootstrap or directly in the DB.
     cur = db.execute(
         "INSERT INTO velora_users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
-        (name, email, hash_password(password), role),
+        (name, email, hash_password(password), "customer"),
     )
     db.commit()
     user = db.execute("SELECT * FROM velora_users WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -441,13 +556,23 @@ def register():
 def login():
     data = request.get_json(silent=True) or {}
     email = clean_text(data.get("email"), 120).lower()
-    password = str(data.get("password") or "")
+    password = data.get("password") if isinstance(data.get("password"), str) else ""
     if not email or not password:
         return jsonify(error="Email and password are required."), 400
+    fail_key = f"login-fail:{_client_ip()}:{email}"
+    if rate_limited(fail_key, 10, 300) or rate_limited(f"login-ip:{_client_ip()}", 60, 300):
+        return too_many_requests()
     user = get_db().execute("SELECT * FROM velora_users WHERE email = ?", (email,)).fetchone()
-    # Same error for unknown email / wrong password (no account enumeration)
-    if not user or not verify_password(password, user["password_hash"]):
+    # Same error + same hashing work for unknown email / wrong password
+    # (no account enumeration by message or timing). Oversized passwords
+    # are rejected generically so hashing cannot be abused for CPU DoS.
+    stored = user["password_hash"] if user else _DUMMY_HASH
+    ok = len(password) <= PASSWORD_MAX_LEN and verify_password(password, stored)
+    if not user or not ok:
+        rate_record(fail_key)
+        rate_record(f"login-ip:{_client_ip()}")
         return jsonify(error="Invalid email or password."), 401
+    rate_clear(fail_key)
     return jsonify(token=sign_token(user), user=public_user(user))
 
 
@@ -517,6 +642,11 @@ def reset_password_page():
 def forgot_password():
     data = request.get_json(silent=True) or {}
     email = clean_text(data.get("email"), 120).lower()
+    if (rate_limited(f"forgot:{_client_ip()}:{email}", 5, 3600)
+            or rate_limited(f"forgot-ip:{_client_ip()}", 20, 3600)):
+        return too_many_requests()
+    rate_record(f"forgot:{_client_ip()}:{email}")
+    rate_record(f"forgot-ip:{_client_ip()}")
     # Generic response always — never reveals whether the email exists.
     response = {
         "ok": True,
@@ -540,12 +670,22 @@ def forgot_password():
         (user["id"], _reset_token_hash(token), now + RESET_TOKEN_TTL),
     )
     db.commit()
-    base = APP_BASE_URL or request.url_root.rstrip("/")
+    # Never build the reset link from the request Host header in production
+    # (Host-header poisoning would send the victim a link to an attacker's
+    # domain and leak the token). APP_BASE_URL wins; on Vercel fall back to
+    # the known production origin.
+    if APP_BASE_URL:
+        base = APP_BASE_URL
+    elif IS_VERCEL:
+        base = "https://velora-store-beta.vercel.app"
+    else:
+        base = request.url_root.rstrip("/")
     reset_link = f"{base}/reset-password?token={token}"
     email_sent = send_reset_email(email, reset_link)
-    if not email_sent and not IS_VERCEL:
-        # Local/dev only (never on Vercel): return the link so the flow can
-        # be tested before Resend env vars are configured.
+    if not email_sent and ALLOW_DEV_RESET_LINK and not IS_VERCEL:
+        # Explicit local-dev opt-in only (ALLOW_DEV_RESET_LINK=1, never on
+        # Vercel): return the link so the flow can be tested before Resend
+        # env vars are configured.
         response["dev_reset_link"] = reset_link
         response["dev_note"] = (
             "Email is not configured (set RESEND_API_KEY and EMAIL_FROM). "
@@ -556,11 +696,14 @@ def forgot_password():
 
 @app.post("/api/auth/reset-password")
 def reset_password():
+    if rate_limited(f"reset:{_client_ip()}", 10, 900):
+        return too_many_requests()
+    rate_record(f"reset:{_client_ip()}")
     data = request.get_json(silent=True) or {}
-    token = str(data.get("token") or "").strip()
-    password = str(data.get("password") or "")
-    if len(password) < 6:
-        return jsonify(error="Password must be at least 6 characters."), 400
+    token = data.get("token").strip() if isinstance(data.get("token"), str) else ""
+    password = data.get("password") if isinstance(data.get("password"), str) else ""
+    if len(password) < PASSWORD_MIN_LEN or len(password) > PASSWORD_MAX_LEN:
+        return jsonify(error=f"Password must be {PASSWORD_MIN_LEN}-{PASSWORD_MAX_LEN} characters."), 400
     if not token:
         return jsonify(error="This reset link is invalid or has expired. Please request a new one."), 400
     db = get_db()
@@ -580,8 +723,8 @@ def reset_password():
         db.rollback()
         return jsonify(error="This reset link is invalid or has expired. Please request a new one."), 400
     db.execute(
-        "UPDATE velora_users SET password_hash = ? WHERE id = ?",
-        (hash_password(password), row["user_id"]),
+        "UPDATE velora_users SET password_hash = ?, password_changed_at = ? WHERE id = ?",
+        (hash_password(password), int(time.time() * 1000), row["user_id"]),
     )
     # Invalidate any other outstanding links for this user.
     db.execute(
@@ -652,6 +795,8 @@ def create_order():
     city = clean_text(data.get("city"), 80)
     phone = clean_text(data.get("phone"), 30)
     payment_method = clean_text(data.get("payment_method") or "Cash on Delivery", 40)
+    if payment_method not in ("Cash on Delivery", "Debit / Credit Card", "Bank Transfer"):
+        return jsonify(error="Please choose a valid payment method."), 400
     if not isinstance(items, list) or not items:
         return jsonify(error="Your cart is empty."), 400
     if len(items) > 50:
@@ -661,25 +806,31 @@ def create_order():
 
     if not re.fullmatch(r"[0-9+\- ]{7,20}", phone):
         return jsonify(error="Please enter a valid phone number."), 400
+
+    def strict_int(value):
+        # Reject bools/floats (True, 1.9) instead of silently truncating.
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str) and re.fullmatch(r"-?\d+", value.strip()):
+            return int(value)
+        return None
+
     # Aggregate duplicate product lines so stock checks cannot be bypassed
     merged = {}
     for item in items:
-        if isinstance(item, dict):
-            try:
-                merged[int(item.get("product_id"))] = merged.get(int(item.get("product_id")), 0) + int(item.get("quantity"))
-            except (TypeError, ValueError):
-                pass
-    items = [{"product_id": k, "quantity": v} for k, v in merged.items()] or items
+        if not isinstance(item, dict):
+            return jsonify(error="Invalid item in cart."), 400
+        pid, qty = strict_int(item.get("product_id")), strict_int(item.get("quantity"))
+        if pid is None or qty is None:
+            return jsonify(error="Invalid item in cart."), 400
+        merged[pid] = merged.get(pid, 0) + qty
+    items = [{"product_id": k, "quantity": v} for k, v in merged.items()]
     db = get_db()
     lines, subtotal = [], 0.0
     for item in items:
-        if not isinstance(item, dict):
-            return jsonify(error="Invalid item in cart."), 400
-        try:
-            product_id = int(item.get("product_id"))
-            qty = int(item.get("quantity"))
-        except (TypeError, ValueError):
-            return jsonify(error="Invalid item in cart."), 400
+        product_id, qty = item["product_id"], item["quantity"]
         if qty < 1 or qty > 100:
             return jsonify(error="Invalid quantity."), 400
         product = db.execute("SELECT * FROM velora_products WHERE id = ?", (product_id,)).fetchone()
@@ -691,8 +842,9 @@ def create_order():
         lines.append((product, qty))
         subtotal += float(product["price"]) * qty
 
+    subtotal = round(subtotal, 2)
     delivery = 0 if subtotal >= 5000 else 250
-    total = subtotal + delivery
+    total = round(subtotal + delivery, 2)
     try:
         db.execute("BEGIN")
         cur = db.execute(
@@ -706,7 +858,15 @@ def create_order():
                 "INSERT INTO velora_order_items (order_id, product_id, product_name, price, quantity) VALUES (?, ?, ?, ?, ?)",
                 (order_id, product["id"], product["name"], float(product["price"]), qty),
             )
-            db.execute("UPDATE velora_products SET stock = stock - ? WHERE id = ?", (qty, product["id"]))
+            # Atomic decrement: the stock>=qty guard makes concurrent orders
+            # unable to oversell or drive stock negative.
+            updated = db.execute(
+                "UPDATE velora_products SET stock = stock - ? WHERE id = ? AND stock >= ?",
+                (qty, product["id"], qty),
+            )
+            if updated.rowcount != 1:
+                db.rollback()
+                return jsonify(error=f"Only a few left in stock for {product['name']}. Please review your cart."), 400
         db.commit()
     except Exception:
         db.rollback()
@@ -749,7 +909,9 @@ def admin_page():
 @admin_required
 def admin_stats():
     db = get_db()
-    orders = db.execute("SELECT COUNT(*) AS c, COALESCE(SUM(total), 0) AS rev FROM velora_orders").fetchone()
+    orders = db.execute(
+        "SELECT COUNT(*) AS c, COALESCE(SUM(CASE WHEN status != 'Cancelled' THEN total ELSE 0 END), 0) AS rev FROM velora_orders"
+    ).fetchone()
     by_status = {r["status"]: r["c"] for r in db.execute(
         "SELECT status, COUNT(*) AS c FROM velora_orders GROUP BY status").fetchall()}
     return jsonify(
@@ -826,16 +988,23 @@ def admin_product_update(product_id):
     if not db.execute("SELECT id FROM velora_products WHERE id = ?", (product_id,)).fetchone():
         return jsonify(error="Product not found."), 404
     if "price" in data:
+        if isinstance(data["price"], bool):
+            return jsonify(error="Price must be a number."), 400
         try:
             price = float(data["price"])
         except (TypeError, ValueError):
             return jsonify(error="Price must be a number."), 400
-        if price < 0 or price > 10000000:
+        # NaN comparisons are always False, so check finiteness explicitly
+        # (Postgres NUMERIC would otherwise happily store NaN).
+        if not math.isfinite(price) or price < 0 or price > 10000000:
             return jsonify(error="Invalid price."), 400
-        db.execute("UPDATE velora_products SET price = ? WHERE id = ?", (price, product_id))
+        db.execute("UPDATE velora_products SET price = ? WHERE id = ?", (round(price, 2), product_id))
     if "stock" in data:
+        raw_stock = data["stock"]
+        if isinstance(raw_stock, bool) or (isinstance(raw_stock, float) and not raw_stock.is_integer()):
+            return jsonify(error="Stock must be a whole number."), 400
         try:
-            stock = int(data["stock"])
+            stock = int(raw_stock)
         except (TypeError, ValueError):
             return jsonify(error="Stock must be a whole number."), 400
         if stock < 0 or stock > 100000:
@@ -861,14 +1030,28 @@ def admin_users():
 
 @app.get("/api/health")
 def health():
-    return jsonify(ok=True, app="VELORA E-commerce Store (Python/Flask)",
-                   database="postgres" if USE_POSTGRES else "sqlite",
-                   password_reset_email="resend" if (RESEND_API_KEY and EMAIL_FROM) else "not-configured")
+    # Deliberately minimal: no stack/database/config details for scanners.
+    return jsonify(ok=True)
+
+
+@app.errorhandler(400)
+def bad_request(_e):
+    return jsonify(error="Bad request."), 400
 
 
 @app.errorhandler(404)
 def not_found(_e):
     return jsonify(error="Not found."), 404
+
+
+@app.errorhandler(405)
+def method_not_allowed(_e):
+    return jsonify(error="Method not allowed."), 405
+
+
+@app.errorhandler(413)
+def payload_too_large(_e):
+    return jsonify(error="Request too large."), 413
 
 
 @app.errorhandler(500)

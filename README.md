@@ -101,15 +101,18 @@ Tables (both Postgres and SQLite): `velora_users`, `velora_products`, `velora_or
 
 ## Security
 
-- Passwords are hashed with PBKDF2-HMAC-SHA256 (260,000 iterations, random salt)
-- Signed token with 7-day expiry, timing-safe signature check
-- All SQL queries are parameterized (SQL-injection safe), with an allow-list for sorting
-- Order prices and stock are always calculated from the server database; client-sent prices are never trusted
-- Users can only view their own orders
+- Passwords are hashed with PBKDF2-HMAC-SHA256 (600,000 iterations, random salt); minimum 8 characters
+- Signed token with 7-day expiry, timing-safe signature check; every request re-checks the user/role in the database, and a password reset invalidates all earlier tokens
+- `SECRET_KEY` **must** be set in production (Vercel → Settings → Environment Variables). There is no hardcoded fallback secret — without it a random per-process secret is used and sessions do not survive restarts
+- No seeded/demo accounts and no hardcoded admin password. For a fresh database, set `ADMIN_EMAIL` + `ADMIN_PASSWORD` env vars once to bootstrap the first admin; existing admins are never reset on startup. Self-registration always creates a customer
+- Rate limiting on login (failed attempts), register, forgot-password and reset-password (in-memory per instance)
+- All SQL queries are parameterized (SQL-injection safe), with an allow-list for sorting and payment methods
+- Order prices and stock are always calculated from the server database; client-sent prices are never trusted, and stock is decremented atomically
+- Users can only view their own orders; admin routes require the database `admin` role
 - User and product text is HTML-escaped in the frontend (XSS safe)
-- Security headers: CSP, X-Frame-Options, nosniff, Referrer-Policy
-- Set the `SECRET_KEY` environment variable in production
-- Reset tokens are random, stored only as SHA-256 hashes, expire in 30 minutes, are single-use, and requesting a new link invalidates older ones
+- Security headers: CSP, HSTS (HTTPS), X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy; API responses are `Cache-Control: no-store`
+- Reset tokens are random, stored only as SHA-256 hashes, expire in 30 minutes, are single-use, requesting a new link invalidates older ones, and the link origin comes from `APP_BASE_URL` (never the request Host header in production). The local `dev_reset_link` is only returned with explicit `ALLOW_DEV_RESET_LINK=1` outside Vercel
+- Known limitation: the auth token is kept in `localStorage` and CSP keeps `script-src 'unsafe-inline'` for the inline `onclick` handlers. Moving to an httpOnly cookie + CSRF token and `addEventListener` handlers is the recommended next hardening step
 
 ## Password Reset Email Setup
 
@@ -119,7 +122,7 @@ Reset emails are sent through [Resend](https://resend.com). To enable real email
 - `EMAIL_FROM` — verified sender, e.g. `VELORA <noreply@yourdomain.com>` (the domain must be verified in Resend; for testing, Resend's `onboarding@resend.dev` sender only delivers to your own account email)
 - `APP_BASE_URL` (optional, recommended) — e.g. `https://velora-store-beta.vercel.app`, pins the reset-link origin
 
-Without `RESEND_API_KEY` + `EMAIL_FROM` no email is sent. In local development only (never on Vercel), the forgot-password response then includes a `dev_reset_link` so the flow can still be tested end to end. `GET /api/health` reports `password_reset_email: "resend"` or `"not-configured"`.
+Without `RESEND_API_KEY` + `EMAIL_FROM` no email is sent. In local development only (never on Vercel, and only with `ALLOW_DEV_RESET_LINK=1`), the forgot-password response then includes a `dev_reset_link` so the flow can still be tested end to end. `GET /api/health` returns only `{"ok": true}` (no config details are exposed).
 
 ## Limitations
 

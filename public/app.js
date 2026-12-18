@@ -5,7 +5,7 @@ const IMG = {headphones:'assets/headphones.jpg',watch:'assets/watch.jpg',keyboar
 const imgOf = (p) => IMG[p.icon] || 'assets/hero.jpg';
 const FALLBACK = {headphones:'photo-1505740420928-5e560c06d30e',watch:'photo-1523275335684-37898b6baf30',keyboard:'photo-1587829741301-dc798b83add3',backpack:'photo-1553062407-98eeb64c6a62',lamp:'photo-1507473885765-e6ed057f782c',earbuds:'photo-1590658268037-6bf12165a8df',mouse:'photo-1527864550417-7fd91fc51a46',bottle:'photo-1602143407151-7111542de6e8',speaker:'photo-1608043152269-423dbba4e7e1',camera:'photo-1520390138845-fd2d229dd553',chair:'photo-1592078615290-033ee584e267',hub:'photo-1588508065123-287b28e013da'};
 const fb = (p) => `onerror="this.onerror=null;this.src='https://images.unsplash.com/${FALLBACK[p.icon] || 'photo-1484704849700-f032a568e944'}?w=900&q=80&auto=format&fit=crop'"`;
-let allProducts = [], products = [], activeCategory = 'All';
+let allProducts = [], products = [], activeCategory = 'All', categoryList = ['All'];
 let cart = JSON.parse(localStorage.getItem('velora_cart') || '[]');
 let user = JSON.parse(localStorage.getItem('velora_user') || 'null');
 let token = localStorage.getItem('velora_token') || '';
@@ -43,8 +43,9 @@ async function loadProducts() {
   const data = await api('/api/products?' + q);
   products = data.products;
   if (!allProducts.length && activeCategory === 'All' && !$('search').value) { allProducts = products; renderStage(); }
-  $('categoriesBar').innerHTML = ['All', ...data.categories].map(c =>
-    `<button class="chip ${c === activeCategory ? 'active' : ''}" onclick="setCategory('${esc(c)}')">${esc(c)}</button>`).join('');
+  categoryList = ['All', ...data.categories];
+  $('categoriesBar').innerHTML = categoryList.map((c, i) =>
+    `<button class="chip ${c === activeCategory ? 'active' : ''}" onclick="setCategoryByIndex(${i})">${esc(c)}</button>`).join('');
   $('resultCount').textContent = products.length === 1 ? 'Showing 1 piece' : `Showing ${products.length} pieces`;
   $('productGrid').innerHTML = products.map((p, i) => cardHtml(p, i)).join('');
   $('emptyMsg').classList.toggle('hidden', products.length > 0);
@@ -55,6 +56,7 @@ function setCategory(c, scroll) {
   loadProducts();
   if (scroll) goSection('collection');
 }
+function setCategoryByIndex(i) { setCategory(categoryList[i] || 'All'); }
 function cardHtml(p, i = 0) {
   const dir = i % 3 === 0 ? 'reveal-l' : i % 3 === 2 ? 'reveal-r' : 'reveal-c';
   return `<article class="product ${dir}">${visual(p)}<div class="product-body">
@@ -124,9 +126,9 @@ function renderCart() {
   $('cartItems').innerHTML = cart.length ? cart.map(x => `<div class="cart-item">
     <img src="${imgOf(x)}" ${fb(x)} alt="${esc(x.name)}">
     <div><h4>${esc(x.name)}</h4><p class="muted" style="font-weight:700">${money(x.price)}</p>
-    <span class="mini-qty"><button onclick="setQty(${x.product_id},${x.quantity - 1})" aria-label="Decrease">−</button><strong>${x.quantity}</strong>
-    <button onclick="setQty(${x.product_id},${x.quantity + 1})" aria-label="Increase">+</button></span></div>
-    <button class="remove" onclick="setQty(${x.product_id},0)">Remove</button></div>`).join('')
+    <span class="mini-qty"><button onclick="setQty(${Number(x.product_id)},${Number(x.quantity) - 1})" aria-label="Decrease">−</button><strong>${Number(x.quantity)}</strong>
+    <button onclick="setQty(${Number(x.product_id)},${Number(x.quantity) + 1})" aria-label="Increase">+</button></span></div>
+    <button class="remove" onclick="setQty(${Number(x.product_id)},0)">Remove</button></div>`).join('')
     : '<p class="empty">Your cart is empty.<br><span style="font-size:14px">The short shelf is waiting.</span></p>';
   $('cartFoot').innerHTML = cart.length ? `
     <div class="summary-line"><span>Subtotal</span><span>${money(t.subtotal)}</span></div>
