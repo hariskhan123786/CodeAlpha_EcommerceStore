@@ -82,6 +82,15 @@ select.status:focus{border-color:var(--brass)}
 .toast{position:fixed;bottom:26px;left:50%;transform:translate(-50%,80px);background:var(--ink);color:var(--paper);font-weight:700;padding:15px 28px;border-radius:999px;box-shadow:var(--shadow);transition:.35s;z-index:99;opacity:0}
 .toast.show{transform:translate(-50%,0);opacity:1}
 .footer-note{margin-top:34px;color:var(--muted);font-size:13.5px;text-align:center}
+.low-stock{background:#fdf0e6;border:1px solid #e8c39a;color:#7a4a10;border-radius:18px;padding:16px 20px;margin-bottom:22px;font-weight:700;line-height:1.6}
+.add-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;padding:24px;border-bottom:1px solid var(--line);background:var(--paper)}
+.add-form label{font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;color:var(--muted);display:grid;gap:7px}
+.add-form input,.add-form select,.add-form textarea{border:1px solid var(--line);border-radius:13px;padding:11px 14px;font:inherit;font-size:15px;background:#fff;outline:none;text-transform:none;letter-spacing:0;font-weight:600;color:var(--ink)}
+.add-form input:focus,.add-form textarea:focus{border-color:var(--brass)}
+.add-form .wide{grid-column:1/-1}
+.del-btn{background:none;border:1px solid #e5b8ae;color:#8c2f1b;font-weight:800;padding:10px 16px;border-radius:999px;font-size:13px}
+.del-btn:hover{background:#f6dcd6}
+.stock-low{color:#b3261e;font-weight:800}
 @media(max-width:820px){.stats{grid-template-columns:1fr 1fr}.detail-grid{grid-template-columns:1fr}.wrap{padding:32px 18px 70px}.topbar{padding:12px 18px}}
 </style>
 </head>
@@ -93,9 +102,9 @@ select.status:focus{border-color:var(--brass)}
     <div class="logo-mark">V</div>
     <p class="eyebrow">Owner Access</p>
     <h1>VELORA <em>Admin</em></h1>
-    <p class="sub">Login karke saare orders, customers aur products ek jagah dekho aur manage karo.</p>
+    <p class="sub">Sign in to view and manage all orders, customers and products in one place.</p>
     <form id="loginForm">
-      <div class="field"><label for="email">Admin Email</label><input id="email" type="email" value="hariskhangamer4@gmail.com" autocomplete="username" required></div>
+      <div class="field"><label for="email">Admin Email</label><input id="email" type="email" placeholder="Admin email" autocomplete="username" required></div>
       <div class="field"><label for="password">Password</label><input id="password" type="password" placeholder="Admin password" autocomplete="current-password" required></div>
       <p class="error" id="loginError"></p>
       <button class="btn-brass" type="submit" id="loginBtn">Open Dashboard</button>
@@ -122,10 +131,12 @@ select.status:focus{border-color:var(--brass)}
       <div class="stat"><span>Customers / Users</span><strong id="statUsers">0</strong></div>
       <div class="stat"><span>Products</span><strong id="statProducts">0</strong></div>
     </div>
+    <div id="lowStock" class="low-stock hidden"></div>
     <div class="tabs">
       <button class="tab active" data-tab="orders" onclick="showTab('orders')">Orders</button>
       <button class="tab" data-tab="products" onclick="showTab('products')">Products</button>
       <button class="tab" data-tab="users" onclick="showTab('users')">Users</button>
+      <button class="tab" data-tab="coupons" onclick="showTab('coupons')">Coupons</button>
       <button class="tab" onclick="loadAll()">&#8635; Refresh</button>
     </div>
 
@@ -134,9 +145,37 @@ select.status:focus{border-color:var(--brass)}
       <tbody id="ordersBody"><tr><td colspan="7" class="empty">Loading orders…</td></tr></tbody>
     </table></div></div>
 
-    <div class="panel hidden" id="panel-products"><div class="table-scroll"><table>
-      <thead><tr><th>Product</th><th>Category</th><th>Price (Rs)</th><th>Stock</th><th></th></tr></thead>
-      <tbody id="productsBody"><tr><td colspan="5" class="empty">Loading products…</td></tr></tbody>
+    <div class="panel hidden" id="panel-products">
+      <form class="add-form" id="addProductForm">
+        <label>Product name<input id="np-name" required placeholder="e.g. Aurora Headphones"></label>
+        <label>Category<input id="np-category" required placeholder="e.g. Audio"></label>
+        <label>Price (Rs)<input id="np-price" type="number" min="0" step="1" required></label>
+        <label>Compare-at price (optional)<input id="np-compare" type="number" min="0" step="1"></label>
+        <label>Stock<input id="np-stock" type="number" min="0" step="1" value="10" required></label>
+        <label>Image URL (https, optional)<input id="np-image" placeholder="https://..."></label>
+        <label class="wide">Description<textarea id="np-desc" rows="2" required></textarea></label>
+        <label class="wide">Gallery image URLs (optional, one https URL per line)<textarea id="np-images" rows="2"></textarea></label>
+        <label class="wide">Specifications (optional)<textarea id="np-specs" rows="2" placeholder="Battery: 40 hours"></textarea></label>
+        <div class="wide"><button class="save-btn" type="submit" style="padding:13px 28px">+ Add Product</button></div>
+      </form>
+      <div class="table-scroll"><table>
+      <thead><tr><th>Product</th><th>Category</th><th>Price (Rs)</th><th>Stock</th><th></th><th></th></tr></thead>
+      <tbody id="productsBody"><tr><td colspan="6" class="empty">Loading products…</td></tr></tbody>
+    </table></div></div>
+
+    <div class="panel hidden" id="panel-coupons">
+      <form class="add-form" id="addCouponForm">
+        <label>Code<input id="cp-code" required placeholder="WELCOME10" style="text-transform:uppercase"></label>
+        <label>Type<select id="cp-kind"><option value="percent">Percent off</option><option value="fixed">Fixed Rs off</option></select></label>
+        <label>Value<input id="cp-value" type="number" min="1" step="1" required placeholder="10"></label>
+        <label>Minimum order (Rs)<input id="cp-min" type="number" min="0" step="1" value="0"></label>
+        <label>Max uses (optional)<input id="cp-max" type="number" min="1" step="1"></label>
+        <label>Expiry date (optional)<input id="cp-expiry" type="date"></label>
+        <div class="wide"><button class="save-btn" type="submit" style="padding:13px 28px">+ Create Coupon</button></div>
+      </form>
+      <div class="table-scroll"><table>
+      <thead><tr><th>Code</th><th>Discount</th><th>Min order</th><th>Used</th><th>Expiry</th><th>Status</th><th></th></tr></thead>
+      <tbody id="couponsBody"><tr><td colspan="7" class="empty">Loading coupons…</td></tr></tbody>
     </table></div></div>
 
     <div class="panel hidden" id="panel-users"><div class="table-scroll"><table>
@@ -180,7 +219,7 @@ $('loginForm').addEventListener('submit', async e => {
       body: JSON.stringify({email:$('email').value.trim(), password:$('password').value})});
     const data = await res.json().catch(()=>({}));
     if(!res.ok) throw new Error(data.error||'Login failed.');
-    if(!data.user || data.user.role!=='admin') throw new Error('Ye admin account nahi hai. Sirf owner login kar sakta hai.');
+    if(!data.user || data.user.role!=='admin') throw new Error('This is not an admin account. Only the store owner can sign in here.');
     localStorage.setItem(KEY, data.token);
     showDash(); loadAll();
   }catch(err){ $('loginError').textContent = err.message; }
@@ -189,14 +228,18 @@ $('loginForm').addEventListener('submit', async e => {
 
 function showTab(name){
   document.querySelectorAll('.tab[data-tab]').forEach(t=>t.classList.toggle('active', t.dataset.tab===name));
-  ['orders','products','users'].forEach(n=>$('panel-'+n).classList.toggle('hidden', n!==name));
+  ['orders','products','users','coupons'].forEach(n=>$('panel-'+n).classList.toggle('hidden', n!==name));
 }
 
 async function loadAll(){
   try{
-    const [stats, orders, products, users] = await Promise.all([
-      api('/api/admin/stats'), api('/api/admin/orders'), api('/api/admin/products'), api('/api/admin/users')
+    const [stats, orders, products, users, coupons] = await Promise.all([
+      api('/api/admin/stats'), api('/api/admin/orders'), api('/api/admin/products'), api('/api/admin/users'), api('/api/admin/coupons')
     ]);
+    const low = stats.low_stock || [];
+    $('lowStock').classList.toggle('hidden', !low.length);
+    if (low.length) $('lowStock').innerHTML = 'Low stock alert: ' + low.map(p => `<b>${esc(p.name)}</b> (${p.stock} left)`).join(' · ');
+    renderCoupons(coupons.coupons);
     $('statRevenue').textContent = money(stats.total_revenue);
     $('statOrders').textContent = stats.total_orders;
     $('statUsers').textContent = stats.total_users;
@@ -208,7 +251,7 @@ async function loadAll(){
 
 function renderOrders(){
   const body = $('ordersBody');
-  if(!ordersCache.length){ body.innerHTML='<tr><td colspan="7" class="empty">Abhi koi order nahi aaya. Jab customer order karega, yahan show hoga.</td></tr>'; return; }
+  if(!ordersCache.length){ body.innerHTML='<tr><td colspan="7" class="empty">No orders yet. When a customer places an order, it will appear here.</td></tr>'; return; }
   body.innerHTML = ordersCache.map(o => `
     <tr>
       <td><b>#${o.id}</b><div class="small">${fmtDate(o.created_at)}</div>
@@ -218,15 +261,18 @@ function renderOrders(){
       <td>${esc(o.payment_method)}</td>
       <td><b>${money(o.total)}</b></td>
       <td><span class="pill ${esc(o.status)}">${esc(o.status)}</span></td>
-      <td><select class="status" onchange="changeStatus(${o.id}, this.value)">
-        ${['Placed','Shipped','Delivered','Cancelled'].map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}
-      </select></td>
+      <td>${nextStatuses(o.status).length ? `<select class="status" onchange="changeStatus(${o.id}, this.value)">
+        <option value="${esc(o.status)}" selected>${esc(o.status)}</option>
+        ${nextStatuses(o.status).map(s=>`<option>${s}</option>`).join('')}
+      </select>` : '<span class="small">Final</span>'}</td>
     </tr>
     <tr class="detail-row hidden" id="detail-${o.id}"><td colspan="7">
       <div class="detail-grid">
         <div><h3>Order items</h3>
           ${(o.items||[]).map(i=>`<div class="item-line"><span>${esc(i.product_name)} × ${i.quantity}</span><b>${money(i.price*i.quantity)}</b></div>`).join('') || '<p class="small">No items</p>'}
-          <div class="item-line"><span><b>Total (delivery included)</b></span><b>${money(o.total)}</b></div>
+          ${Number(o.discount)>0?`<div class="item-line"><span>Coupon ${esc(o.coupon_code)}</span><b>−${money(o.discount)}</b></div>`:''}
+          <div class="item-line"><span>Delivery</span><b>${Number(o.delivery_fee)===0?'FREE':money(o.delivery_fee)}</b></div>
+          <div class="item-line"><span><b>Total</b></span><b>${money(o.total)}</b></div>
         </div>
         <div><h3>Delivery address</h3>
           <p class="addr"><b>${esc(o.customer_name)}</b><br>${esc(o.address)}<br>${esc(o.city)}<br>Phone: ${esc(o.phone)}<br>Payment: ${esc(o.payment_method)}</p>
@@ -235,6 +281,7 @@ function renderOrders(){
     </td></tr>`).join('');
 }
 
+function nextStatuses(s){ return {Placed:['Shipped','Cancelled'],Shipped:['Delivered','Cancelled'],Delivered:[],Cancelled:[]}[s] || []; }
 function toggleDetail(id){ $('detail-'+id).classList.toggle('hidden'); }
 
 async function changeStatus(id, status){
@@ -247,23 +294,79 @@ async function changeStatus(id, status){
 
 function renderProducts(products){
   $('productsBody').innerHTML = products.map(p => `
-    <tr>
-      <td><b>${esc(p.name)}</b><div class="small">★ ${p.rating} · ID ${p.id}</div></td>
-      <td>${esc(p.category)}</td>
+    <tr style="${p.is_active ? '' : 'opacity:.45'}">
+      <td><b>${esc(p.name)}</b><div class="small">${p.review_count ? '★ ' + p.rating + ' (' + p.review_count + ' verified)' : 'New — no reviews yet'} · ID ${p.id}${p.is_active ? '' : ' · Removed'}</div>
+        <input class="edit-input" style="width:100%;margin-top:8px" id="name-${p.id}" value="${esc(p.name)}" aria-label="Name">
+        <input class="edit-input" style="width:100%;margin-top:6px" id="image-${p.id}" value="${esc(p.image_url||'')}" placeholder="Image URL (https)" aria-label="Image URL"></td>
+      <td><input class="edit-input" id="cat-${p.id}" value="${esc(p.category)}" aria-label="Category"></td>
       <td><input class="edit-input" id="price-${p.id}" type="number" min="0" value="${Number(p.price)}"></td>
-      <td><input class="edit-input" id="stock-${p.id}" type="number" min="0" value="${p.stock}"></td>
+      <td><input class="edit-input ${p.stock<=10?'stock-low':''}" id="stock-${p.id}" type="number" min="0" value="${p.stock}">${p.stock<=10?'<div class="small stock-low">Low stock</div>':''}</td>
       <td><button class="save-btn" onclick="saveProduct(${p.id})">Save</button></td>
-    </tr>`).join('');
+      <td>${p.is_active ? `<button class="del-btn" onclick="deleteProduct(${p.id})">Delete</button>` : `<button class="save-btn" onclick="restoreProduct(${p.id})">Restore</button>`}</td>
+    </tr>`).join('') || '<tr><td colspan="6" class="empty">No products yet.</td></tr>';
 }
 
 async function saveProduct(id){
   try{
     await api(`/api/admin/products/${id}`, {method:'PATCH', body:JSON.stringify({
+      name: $('name-'+id).value, category: $('cat-'+id).value,
+      image_url: $('image-'+id).value,
       price: Number($('price-'+id).value), stock: Number($('stock-'+id).value)})});
-    toast('Product updated.');
+    toast('Product updated.'); loadAll();
   }catch(err){ toast(err.message); }
 }
 
+async function deleteProduct(id){
+  if(!confirm('Remove this product from the store? Past orders stay intact.')) return;
+  try{ await api('/api/admin/products/'+id, {method:'DELETE'}); toast('Product removed.'); loadAll(); }
+  catch(err){ toast(err.message); }
+}
+async function restoreProduct(id){
+  try{ await api('/api/admin/products/'+id, {method:'PATCH', body:JSON.stringify({is_active:true})}); toast('Product restored.'); loadAll(); }
+  catch(err){ toast(err.message); }
+}
+$('addProductForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  try{
+    await api('/api/admin/products', {method:'POST', body:JSON.stringify({
+      name:$('np-name').value, category:$('np-category').value,
+      price:Number($('np-price').value),
+      compare_at_price:$('np-compare').value ? Number($('np-compare').value) : null,
+      stock:Number($('np-stock').value), image_url:$('np-image').value,
+      description:$('np-desc').value, images:$('np-images').value, specs:$('np-specs').value})});
+    toast('Product added to the store.');
+    e.target.reset(); $('np-stock').value = 10; loadAll();
+  }catch(err){ toast(err.message); }
+});
+function renderCoupons(coupons){
+  $('couponsBody').innerHTML = coupons.length ? coupons.map(c => `
+    <tr style="${c.is_active ? '' : 'opacity:.45'}">
+      <td><b>${esc(c.code)}</b></td>
+      <td>${c.kind==='percent' ? Number(c.value)+'% off' : money(c.value)+' off'}</td>
+      <td>${money(c.min_order)}</td>
+      <td>${c.used_count}${c.max_uses ? ' / ' + c.max_uses : ''}</td>
+      <td>${c.expires_at ? fmtDate(new Date(c.expires_at*1000).toISOString()) : 'No expiry'}</td>
+      <td><span class="pill ${c.is_active ? 'Delivered' : 'Cancelled'}">${c.is_active ? 'Active' : 'Disabled'}</span></td>
+      <td>${c.is_active ? `<button class="del-btn" onclick="deleteCoupon(${c.id})">Disable</button>` : ''}</td>
+    </tr>`).join('') : '<tr><td colspan="7" class="empty">No coupons yet. Create one above, e.g. WELCOME10.</td></tr>';
+}
+async function deleteCoupon(id){
+  if(!confirm('Disable this coupon?')) return;
+  try{ await api('/api/admin/coupons/'+id, {method:'DELETE'}); toast('Coupon disabled.'); loadAll(); }
+  catch(err){ toast(err.message); }
+}
+$('addCouponForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  try{
+    await api('/api/admin/coupons', {method:'POST', body:JSON.stringify({
+      code:$('cp-code').value, kind:$('cp-kind').value, value:Number($('cp-value').value),
+      min_order:Number($('cp-min').value || 0),
+      max_uses:$('cp-max').value ? Number($('cp-max').value) : null,
+      expires_at:$('cp-expiry').value ? Math.floor(new Date($('cp-expiry').value+'T23:59:59').getTime()/1000) : null})});
+    toast('Coupon created.');
+    e.target.reset(); $('cp-min').value = 0; loadAll();
+  }catch(err){ toast(err.message); }
+});
 function renderUsers(users){
   $('usersBody').innerHTML = users.map(u => `
     <tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td>

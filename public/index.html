@@ -9,7 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="/styles.css">
+<meta property="og:site_name" content="VELORA">
 </head>
 <body>
 <div class="announce">Complimentary delivery over Rs 5,000 <span>·</span> Cash on Delivery across Pakistan</div>
@@ -24,6 +25,7 @@
     <button onclick="goSection('featured')">Featured</button>
     <button onclick="goSection('collection')">Collection</button>
     <button onclick="showView('orders')">My Orders</button>
+    <button onclick="showView('wishlist')">Wishlist</button>
   </nav>
   <div class="header-actions">
     <button class="icon-btn" aria-label="Search" onclick="focusSearch()">
@@ -41,7 +43,7 @@
 <section id="view-shop">
   <!-- HERO -->
   <div class="hero">
-    <div class="hero-bg"><img src="assets/hero.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1484704849700-f032a568e944?w=1400&q=80&auto=format&fit=crop'" alt="Premium headphones in warm light"></div>
+    <div class="hero-bg"><img src="/assets/hero.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1484704849700-f032a568e944?w=1400&q=80&auto=format&fit=crop'" alt="Premium headphones in warm light"></div>
     <div class="hero-shade"></div>
     <div class="hero-inner">
       <div class="hero-copy">
@@ -50,17 +52,17 @@
         <p class="hero-sub">Twelve pieces only — audio, wearables, home and workspace essentials chosen slowly, priced honestly, and delivered to your door.</p>
         <div class="hero-cta">
           <button class="btn-brass" onclick="goSection('collection')">Shop the collection</button>
-          <button class="btn-ghost-light" onclick="goSection('featured')">Top rated</button>
+          <button class="btn-ghost-light" onclick="goSection('featured')">Centre stage</button>
         </div>
         <div class="hero-stats">
-          <div><strong>12</strong><span>Curated pieces</span></div>
-          <div><strong>4.7&#9733;</strong><span>Average rating</span></div>
+          <div><strong id="heroCount">12</strong><span>Curated pieces</span></div>
+          <div><strong>COD</strong><span>Cash on Delivery</span></div>
           <div><strong>Rs 0</strong><span>Delivery over 5,000</span></div>
         </div>
       </div>
       <div class="hero-floats" aria-hidden="true">
-        <div class="float-card fc1"><img src="assets/watch.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=900&q=80&auto=format&fit=crop'" alt=""><div><strong>Pulse Smart Watch</strong><span>Rs 8,999 · &#9733; 4.7</span></div></div>
-        <div class="float-card fc2"><img src="assets/earbuds.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=900&q=80&auto=format&fit=crop'" alt=""><div><strong>EchoPods Earbuds</strong><span>Rs 5,499 · &#9733; 4.7</span></div></div>
+        <div class="float-card fc1"><img src="/assets/watch.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=900&q=80&auto=format&fit=crop'" alt=""><div><strong>Pulse Smart Watch</strong><span>Rs 8,999 · Wearables</span></div></div>
+        <div class="float-card fc2"><img src="/assets/earbuds.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=900&q=80&auto=format&fit=crop'" alt=""><div><strong>EchoPods Earbuds</strong><span>Rs 5,499 · Audio</span></div></div>
         <div class="float-chip fc3">Free delivery<br>over Rs 5,000</div>
       </div>
     </div>
@@ -73,20 +75,15 @@
       <p class="eyebrow">02 — Browse</p>
       <h2>Shop by <em>category</em></h2>
     </div>
-    <div class="cat-grid">
-      <button class="cat-tile reveal" onclick="setCategory('Audio',true)"><img src="assets/cat-audio.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?w=900&q=80&auto=format&fit=crop'" alt="Audio"><span class="cat-info"><strong>Audio</strong><small>Headphones · Earbuds · Speakers</small></span></button>
-      <button class="cat-tile reveal" onclick="setCategory('Wearables',true)"><img src="assets/cat-wearables.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1434493789847-2f02dc6ca35d?w=900&q=80&auto=format&fit=crop'" alt="Wearables"><span class="cat-info"><strong>Wearables</strong><small>Smart watches &amp; more</small></span></button>
-      <button class="cat-tile reveal" onclick="setCategory('Home',true)"><img src="assets/cat-home.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=900&q=80&auto=format&fit=crop'" alt="Home"><span class="cat-info"><strong>Home</strong><small>Lamps · Bottles · Living</small></span></button>
-      <button class="cat-tile reveal" onclick="setCategory('Accessories',true)"><img src="assets/cat-workspace.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=900&q=80&auto=format&fit=crop'" alt="Workspace"><span class="cat-info"><strong>Workspace</strong><small>Keyboards · Hubs · Desks</small></span></button>
-    </div>
+    <div class="cat-grid" id="catGrid"></div>
   </section>
 
   <!-- FEATURED / CENTRE STAGE -->
   <section class="stage-section" id="featured">
     <div class="section-head center reveal">
       <p class="eyebrow light">03 — Centre Stage</p>
-      <h2>Top rated, <em>in the spotlight</em></h2>
-      <p class="stage-sub">Our highest-rated pieces rotate through the stage. Tap a dot — or let them come to you.</p>
+      <h2>In the <em>spotlight</em></h2>
+      <p class="stage-sub">Our featured pieces rotate through the stage. Tap a dot — or let them come to you.</p>
     </div>
     <div class="stage" id="stage"></div>
     <div class="stage-controls">
@@ -111,9 +108,15 @@
         <option value="featured">Featured</option>
         <option value="price-low">Price: Low to High</option>
         <option value="price-high">Price: High to Low</option>
-        <option value="rating">Top Rated</option>
+        <option value="rating">Top Rated (verified reviews)</option>
+        <option value="newest">Newest</option>
         <option value="name">Name A–Z</option>
       </select>
+    </div>
+    <div class="price-filter">
+      <label>Min Rs <input id="minPrice" type="number" min="0" placeholder="0" onchange="loadProducts()"></label>
+      <label>Max Rs <input id="maxPrice" type="number" min="0" placeholder="Any" onchange="loadProducts()"></label>
+      <button class="chip" onclick="clearPriceFilter()">Clear price</button>
     </div>
     <div id="categoriesBar" class="chips"></div>
     <p class="result-count" id="resultCount"></p>
@@ -128,7 +131,7 @@
       <h2>From cart to doorstep, <em>without fuss.</em></h2>
     </div>
     <div class="steps">
-      <article class="step reveal"><span class="step-no">01</span><h3>Choose</h3><p>Browse twelve pieces only. No endless catalogue, no filler — each one earned its place.</p></article>
+      <article class="step reveal"><span class="step-no">01</span><h3>Choose</h3><p>Browse a short, curated shelf. No endless catalogue, no filler — each one earned its place.</p></article>
       <article class="step reveal"><span class="step-no">02</span><h3>Add to cart</h3><p>Your cart is saved on your device. Delivery is free over Rs 5,000, otherwise a flat Rs 250.</p></article>
       <article class="step reveal"><span class="step-no">03</span><h3>Check out securely</h3><p>Prices and stock are verified on our server — what you see is exactly what you pay.</p></article>
       <article class="step reveal"><span class="step-no">04</span><h3>Follow your order</h3><p>Every order lives in My Orders with its items, total and status. Cash on Delivery if you prefer.</p></article>
@@ -137,7 +140,7 @@
 
   <!-- WHY VELORA -->
   <section class="why">
-    <div class="why-img reveal"><img src="assets/cat-home.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=900&q=80&auto=format&fit=crop'" alt="A calm, considered living space"></div>
+    <div class="why-img reveal"><img src="/assets/cat-home.jpg" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=900&q=80&auto=format&fit=crop'" alt="A calm, considered living space"></div>
     <div class="why-copy reveal">
       <p class="eyebrow">06 — Why VELORA</p>
       <h2>Fewer, better things —<br><em>chosen one by one.</em></h2>
@@ -161,7 +164,7 @@
 
 <!-- DETAIL -->
 <section id="view-detail" class="section hidden">
-  <button class="back" onclick="showView('shop')">&#8592; Back to collection</button>
+  <button class="back" onclick="backFromDetail()">&#8592; Back to collection</button>
   <div id="detailContent"></div>
   <div class="section-head" style="margin-top:64px"><p class="eyebrow">Pairs beautifully with</p><h2>You may also <em>like</em></h2></div>
   <div id="relatedGrid" class="grid"></div>
@@ -177,9 +180,18 @@
       <label>Phone<input required id="co-phone" placeholder="03xx-xxxxxxx" autocomplete="tel"></label>
       <label>Address<input required id="co-address" placeholder="House, street, area" autocomplete="street-address"></label>
       <label>City<input required id="co-city" placeholder="Quetta" autocomplete="address-level2"></label>
+      <label>Email <span class="muted">(optional, for order confirmation)</span><input id="co-email" type="email" placeholder="you@example.com" autocomplete="email"></label>
       <label>Payment method
-        <select id="co-payment"><option>Cash on Delivery</option><option>Debit / Credit Card</option><option>Bank Transfer</option></select>
+        <select id="co-payment" onchange="onPaymentChange()"><option>Cash on Delivery</option></select>
       </label>
+      <p class="muted pay-note" id="payNote"></p>
+      <label id="txnField" class="hidden">Transaction ID<input id="co-txn" placeholder="Transaction ID from your payment app"></label>
+      <label>Coupon code <span class="muted">(optional)</span>
+        <span class="coupon-row"><input id="co-coupon" placeholder="e.g. WELCOME10"><button type="button" class="chip" onclick="applyCoupon()">Apply</button></span>
+      </label>
+      <p class="form-success hidden" id="couponMsg"></p>
+      <label class="check-row hidden" id="saveAddrRow"><input type="checkbox" id="co-save-address" checked> Save this address for next time</label>
+      <p class="muted" id="guestNote">Checking out as guest — no account needed. Create an account later to track orders and review products.</p>
       <p class="error" id="checkoutError"></p>
       <button class="btn-dark big" type="submit" id="placeBtn">Place Order</button>
     </form>
@@ -191,6 +203,29 @@
 <section id="view-orders" class="section hidden">
   <div class="section-head"><p class="eyebrow">Your Account</p><h2>My <em>Orders</em></h2></div>
   <div id="ordersList"></div>
+  <div class="card track-card">
+    <h3 style="font-size:24px;margin-bottom:8px">Track a guest order</h3>
+    <p class="muted" style="margin-bottom:14px">Ordered without an account? Enter your order number and phone.</p>
+    <div class="track-row">
+      <input id="track-id" type="number" placeholder="Order number">
+      <input id="track-phone" placeholder="Phone used at checkout">
+      <button class="btn-dark" onclick="trackGuestOrder()">Track</button>
+    </div>
+    <div id="trackResult" style="margin-top:16px"></div>
+  </div>
+</section>
+
+<!-- WISHLIST -->
+<section id="view-wishlist" class="section hidden">
+  <div class="section-head"><p class="eyebrow">Saved Pieces</p><h2>Your <em>Wishlist</em></h2></div>
+  <div id="wishlistGrid" class="grid"></div>
+  <p id="wishlistEmpty" class="empty hidden">Nothing saved yet — tap the heart on any product.</p>
+</section>
+
+<!-- TRUST PAGES -->
+<section id="view-trust" class="section hidden">
+  <button class="back" onclick="showView('shop')">&#8592; Back to store</button>
+  <div id="trustContent" class="trust-copy"></div>
 </section>
 
 <!-- SUCCESS -->
@@ -230,13 +265,21 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
+<div id="waFloat"></div>
+<nav class="bottom-nav" aria-label="Mobile">
+  <button onclick="goShop()"><span>⌂</span>Home</button>
+  <button onclick="goSection('collection')"><span>▦</span>Shop</button>
+  <button onclick="toggleCart(true)"><span>◍</span>Cart <b id="bnCartCount"></b></button>
+  <button onclick="showView('orders')"><span>▤</span>Orders</button>
+  <button onclick="accountTap()"><span>◉</span>Account</button>
+</nav>
 
 <footer>
   <div class="footer-grid">
     <div class="footer-brand">
       <span class="logo-mark large light">V</span>
       <h3>VELORA</h3>
-      <p><em>Curated Living &amp; Tech.</em><br>Twelve pieces, chosen slowly,<br>delivered carefully.</p>
+      <p><em>Curated Living &amp; Tech.</em><br>Chosen slowly,<br>delivered carefully.</p>
     </div>
     <div class="footer-col"><h4>Shop</h4>
       <button onclick="goSection('categories')">Categories</button>
@@ -248,12 +291,18 @@
       <button onclick="showView('orders')">My Orders</button>
       <button onclick="openAuth('login')">Log In</button>
       <button onclick="openAuth('register')">Create Account</button>
+      <button onclick="showView('wishlist')">Wishlist</button>
+    </div>
+    <div class="footer-col"><h4>Help</h4>
+      <button onclick="showTrust('returns')">Returns &amp; Exchange</button>
+      <button onclick="showTrust('privacy')">Privacy Policy</button>
+      <button onclick="showTrust('terms')">Terms of Service</button>
     </div>
     <div class="footer-col"><h4>The Promise</h4>
       <p>Free delivery over Rs 5,000</p>
       <p>Cash on Delivery nationwide</p>
       <p>Server-verified prices &amp; stock</p>
-      <div class="trust-chips"><span>COD</span><span>Visa</span><span>Mastercard</span><span>Bank Transfer</span></div>
+      <div class="trust-chips"><span>Cash on Delivery</span><span>Verified Reviews</span></div>
     </div>
   </div>
   <div class="footer-giant" aria-hidden="true">VELORA</div>
@@ -262,6 +311,6 @@
     <span>Developed by <strong>Haris Khan</strong></span>
   </div>
 </footer>
-<script src="app.js"></script>
+<script src="/app.js"></script>
 </body>
 </html>
