@@ -813,6 +813,47 @@ def me():
     return jsonify(user=public_user(user))
 
 
+@app.post("/api/me/password")
+@auth_required
+def change_password():
+    """Authenticated password change (current password required).
+
+    Updates the hash, invalidates every token issued before the change
+    (via password_changed_at) and any outstanding reset links, then
+    returns a fresh token for the current session.
+    """
+    fail_key = f"change-pw-fail:{_client_ip()}:{g.user['id']}"
+    if rate_limited(fail_key, 10, 900):
+        return too_many_requests()
+    data = request.get_json(silent=True) or {}
+    current = data.get("currentPassword") or ""
+    new = data.get("newPassword") or ""
+    if not isinstance(current, str) or not isinstance(new, str):
+        return jsonify(error="Current and new password are required."), 400
+    if len(new) < PASSWORD_MIN_LEN or len(new) > PASSWORD_MAX_LEN:
+        return jsonify(error=f"Password must be {PASSWORD_MIN_LEN}-{PASSWORD_MAX_LEN} characters."), 400
+    db = get_db()
+    user = db.execute("SELECT * FROM velora_users WHERE id = ?", (g.user["id"],)).fetchone()
+    if not user:
+        return jsonify(error="User not found."), 404
+    if len(current) > PASSWORD_MAX_LEN or not verify_password(current, user["password_hash"]):
+        rate_record(fail_key)
+        return jsonify(error="Current password is incorrect."), 401
+    rate_clear(fail_key)
+    now_ms = int(time.time() * 1000)
+    db.execute(
+        "UPDATE velora_users SET password_hash = ?, password_changed_at = ? WHERE id = ?",
+        (hash_password(new), now_ms, user["id"]),
+    )
+    db.execute(
+        "UPDATE velora_password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+        (int(time.time()), user["id"]),
+    )
+    db.commit()
+    fresh = db.execute("SELECT * FROM velora_users WHERE id = ?", (user["id"],)).fetchone()
+    return jsonify(ok=True, token=sign_token(fresh), user=public_user(fresh))
+
+
 # ---------------- Forgot / reset password ----------------
 # Existing custom auth + Supabase Postgres (or SQLite) — this is NOT
 # Supabase Auth. Tokens are random, stored only as SHA-256 hashes,

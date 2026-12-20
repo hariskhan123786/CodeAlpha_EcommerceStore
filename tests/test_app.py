@@ -150,6 +150,27 @@ class TestAuth(Base):
         r = client.post("/api/auth/login", json={"email": email, "password": "wrong-pass"})
         self.assertEqual(r.status_code, 429)
 
+    def test_change_password(self):
+        token, email = register()
+        # Wrong current password is rejected.
+        r = client.post("/api/me/password", headers=auth(token),
+                        json={"currentPassword": "nope-nope", "newPassword": "brand-new-pass-1"})
+        self.assertEqual(r.status_code, 401)
+        # Unauthenticated change is rejected.
+        r = client.post("/api/me/password",
+                        json={"currentPassword": "password123", "newPassword": "brand-new-pass-1"})
+        self.assertEqual(r.status_code, 401)
+        # Correct change works and returns a fresh token.
+        r = client.post("/api/me/password", headers=auth(token),
+                        json={"currentPassword": "password123", "newPassword": "brand-new-pass-1"})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertTrue(r.get_json()["ok"])
+        # Old password no longer logs in; new one does.
+        self.assertEqual(client.post("/api/auth/login",
+                                     json={"email": email, "password": "password123"}).status_code, 401)
+        self.assertEqual(client.post("/api/auth/login",
+                                     json={"email": email, "password": "brand-new-pass-1"}).status_code, 200)
+
     def test_customer_cannot_use_admin(self):
         token, _ = register()
         self.assertEqual(client.get("/api/admin/orders", headers=auth(token)).status_code, 403)
